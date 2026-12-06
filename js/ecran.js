@@ -1,10 +1,11 @@
 // Projected screen: shows the current lot in big, then the final reveal
 import { db, ref, onValue, onChildAdded, serverNow } from "./firebase.js";
 import {
-  ROLES, TYPES, EMOJIS, euros, ordinal, escapeHtml, setHtml, getConfig, sessionLots, realPlayers, randomItem,
+  ROLES, TYPES, EMOJIS, euros, ordinal, escapeHtml, setHtml, getConfig, sessionLots, realPlayers,
   shownName, publicTitle, dutchPrice, lotResult, computeScores, finishLotIfNeeded,
   enableSound, soundTick, soundBid, soundGavel, soundRumor
 } from "./commun.js";
+import { COMMENTS, pick } from "./commentaires.js";
 
 const state = { game: {}, lots: {}, players: {}, sales: {}, bids: {}, sealed: {}, config: {} };
 const $ = (id) => document.getElementById(id);
@@ -18,6 +19,8 @@ let lastTickSecond = null;
 let lastAnnonce = "";
 let lastRevealStep = null;
 let lastCatalogue = false;
+let lastLeaderId = null;
+let leaderBeforeLast = null;
 let soundOn = false;
 
 // Auction words shown at the very end of the reveal
@@ -51,8 +54,13 @@ $("url").textContent = playerUrl.replace(/^https?:\/\//, "");
 $("btn-son").addEventListener("click", () => {
   enableSound();
   soundOn = true;
-  // Load the voices now, so they are ready for the first sentence
-  if (window.speechSynthesis) speechSynthesis.getVoices();
+  // Warn if this browser has no English voice at all
+  setTimeout(() => {
+    if (window.speechSynthesis && !findEnglishVoice()) {
+      $("voix-absente").classList.remove("cache");
+      setTimeout(() => $("voix-absente").classList.add("cache"), 15000);
+    }
+  }, 2000);
   document.documentElement.requestFullscreen().catch(() => {});
   $("btn-son").classList.add("cache");
 });
@@ -100,27 +108,129 @@ onChildAdded(ref(db, "reactions"), (snap) => {
 
 // ---------- The auctioneer's voice ----------
 
+// English voices that sound good, best first (Chrome, Edge, Mac, Windows)
+const GOOD_VOICES = [
+  "Google UK English Male", "Microsoft Ryan", "Daniel", "Microsoft George", "Google UK English Female",
+  "Microsoft Libby", "Microsoft Sonia", "Serena", "Kate", "Microsoft Hazel", "Arthur", "Oliver",
+  "Google US English", "Microsoft Guy", "Microsoft Aria", "Microsoft Jenny", "Samantha", "Alex",
+  "Microsoft David", "Microsoft Zira"
+];
+
+let englishVoice = null;
+
+function isEnglish(voice) {
+  return voice.lang.replace("_", "-").toLowerCase().startsWith("en");
+}
+
+// Find the best English voice of this computer
+function findEnglishVoice() {
+  const english = speechSynthesis.getVoices().filter(isEnglish);
+  for (const name of GOOD_VOICES) {
+    // An "Enhanced", "Premium" or "Natural" version sounds even better
+    const better = english.find((v) => v.name.includes(name) && /Enhanced|Premium|Natural/.test(v.name));
+    const normal = english.find((v) => v.name.includes(name));
+    if (better || normal) return better || normal;
+  }
+  // Otherwise any British voice, then any English voice
+  return english.find((v) => v.lang.replace("_", "-").toLowerCase() === "en-gb") || english[0] || null;
+}
+
+// The list of voices loads late: at first it is empty, and the browser would use
+// the default voice of the computer (French here). So we choose again when it arrives.
+if (window.speechSynthesis) {
+  englishVoice = findEnglishVoice();
+  speechSynthesis.addEventListener("voiceschanged", () => {
+    englishVoice = findEnglishVoice();
+  });
+}
+
 // Read a sentence aloud in English (if the admin turned the voice on)
 function speak(text) {
   if (!soundOn || !getConfig(state.config).voice || !window.speechSynthesis) return;
   speechSynthesis.cancel(); // never pile up sentences
   const words = new SpeechSynthesisUtterance(text);
-  words.lang = "en-GB";
-  const voices = speechSynthesis.getVoices();
-  const voice = voices.find((v) => v.lang === "en-GB") || voices.find((v) => v.lang.startsWith("en"));
-  if (voice) words.voice = voice;
+  if (!englishVoice) englishVoice = findEnglishVoice();
+  if (englishVoice) {
+    words.voice = englishVoice;
+    words.lang = englishVoice.lang;
+  } else {
+    words.lang = "en-GB";
+  }
   speechSynthesis.speak(words);
 }
 
-// Show a sentence of the auctioneer during an auction, and read it aloud
+// Show a sentence of the auctioneer during an auction, and read it aloud.
+// before: words only said aloud, not shown (keeps the bubble short)
 let crierTimer = null;
-function crier(text) {
+function crier(text, before) {
   const box = $("crieur");
   box.textContent = "“" + text + "”";
   box.classList.remove("cache");
   clearTimeout(crierTimer);
   crierTimer = setTimeout(() => box.classList.add("cache"), 5000);
-  speak(text);
+  speak((before || "") + text);
+}
+
+// The Anonymous is called "our anonymous bidder"
+function bidderName(name) {
+  return name === "Anonymous" ? "our anonymous bidder" : name;
+}
+
+// Next round amount the auctioneer asks for: €71 -> €80, €620 -> €650
+function nextBid(price) {
+  const step = price >= 500 ? 50 : 10;
+  return Math.floor(price / step) * step + step;
+}
+
+// What the auctioneer says when a lot starts
+function introLine(g, lot) {
+  const pos = lotPosition(g.lotId);
+  const values = {
+    number: pos.number,
+    lot: lot.mystery ? pick(COMMENTS.mysteryName) : lot.name,
+    start: euros(g.startPrice)
+  };
+  let list = COMMENTS.introEnglish;
+  if (g.type === "hollandaise") list = COMMENTS.introDutch;
+  if (g.type === "scelle") list = COMMENTS.introSealed;
+  return pick(list, values);
+}
+
+// A few words said before the intro, for some lots
+function introBefore(g) {
+  const pos = lotPosition(g.lotId);
+  if (state.sales[g.lotId] && state.sales[g.lotId].resale) return pick(COMMENTS.resale);
+  if (pos.number === pos.total && pos.total > 1) return pick(COMMENTS.lastLot);
+  if (pos.number === 1) return pick(COMMENTS.firstLot);
+  return "";
+}
+
+// What the auctioneer says after a new bid (English auction)
+function bidLine(g) {
+  const values = { name: bidderName(g.leaderName), price: euros(g.price), next: euros(nextBid(g.price)) };
+  let list = COMMENTS.bid;
+  if (g.price < lastPrice) list = COMMENTS.retract;
+  else if (!lastLeaderId) list = COMMENTS.firstBid;
+  else if (g.leaderId === leaderBeforeLast && g.leaderId !== lastLeaderId) list = COMMENTS.comeback;
+  else if (g.price - lastPrice >= 100 && g.price >= lastPrice * 1.3) list = COMMENTS.bigJump;
+  else if (g.price - lastPrice < 10) list = COMMENTS.smallRaise;
+  return pick(list, values);
+}
+
+// What the auctioneer says when the lot is sold (or not)
+function soldLine(g) {
+  if (!g.leaderId) {
+    if (g.type === "hollandaise") return pick(COMMENTS.unsoldDutch);
+    if (g.type === "scelle") return pick(COMMENTS.unsoldSealed);
+    return pick(COMMENTS.unsold);
+  }
+  const values = { name: bidderName(g.leaderName), price: euros(g.price) };
+  const otherPrices = Object.keys(state.sales).filter((id) => id !== g.lotId).map((id) => state.sales[id].price);
+  if (otherPrices.length > 0 && g.price > Math.max(...otherPrices)) return pick(COMMENTS.soldRecord, values);
+  if (g.type === "hollandaise") return pick(COMMENTS.soldDutch, values);
+  if (g.type === "scelle") return pick(COMMENTS.soldSealed, values);
+  if (g.price === g.startPrice) return pick(COMMENTS.soldAtStart, values);
+  return pick(COMMENTS.sold, values);
 }
 
 // Little paper confetti for the winners
@@ -276,7 +386,7 @@ function updateLive() {
     if (g.leaderId && left <= 5000) annonce = "Going once…";
     if (g.leaderId && left <= 3000) annonce = "Going twice…";
     $("annonce").textContent = annonce;
-    if (annonce && annonce !== lastAnnonce) speak(annonce);
+    if (annonce && annonce !== lastAnnonce) speak(pick(annonce === "Going once…" ? COMMENTS.goingOnce : COMMENTS.goingTwice));
     lastAnnonce = annonce;
     $("registre-titre").textContent = "Bid log";
     setHtml($("registre"), feedHtml(g.lotId));
@@ -298,7 +408,7 @@ function updateLive() {
     $("meneur").textContent = "Starting price: " + euros(g.startPrice);
     const annonce = left <= 5000 ? "Last seconds!" : "";
     $("annonce").textContent = annonce;
-    if (annonce && annonce !== lastAnnonce) speak("Last seconds to place your offers!");
+    if (annonce && annonce !== lastAnnonce) speak(pick(COMMENTS.sealedLastSeconds));
     lastAnnonce = annonce;
     $("registre-titre").textContent = "Sealed bid";
     setHtml($("registre"), `<p class="gris">Everyone offers a price in secret. The best offer wins, and pays what it offered.</p>`);
@@ -502,45 +612,37 @@ function playSounds() {
 
   // A new lot starts
   if (g.status === "auction" && lot && (lastStatus !== "auction" || g.lotId !== lastLotId)) {
-    const intro = "Lot " + lotPosition(g.lotId).number + ": " + publicTitle(lot) + ". ";
-    if (g.type === "anglaise") crier(intro + "Who will start the bidding at " + euros(g.startPrice) + "?");
-    if (g.type === "hollandaise") crier(intro + "The price starts at " + euros(g.startPrice) + " and goes down. Who will stop it?");
-    if (g.type === "scelle") crier(intro + "Sealed bids only: place your secret offers now!");
+    lastLeaderId = null;
+    leaderBeforeLast = null;
+    crier(introLine(g, lot), introBefore(g));
   }
 
-  // A new bid in an English auction
-  if (g.status === "auction" && g.type === "anglaise" && g.lotId === lastLotId && g.price !== lastPrice && g.leaderId) {
-    const name = g.leaderName;
-    crier(randomItem([
-      euros(g.price) + " from " + name + "! Do I hear " + euros(g.price + 10) + "?",
-      "I have " + euros(g.price) + ", " + name + " is leading. Any advance?",
-      euros(g.price) + "! Thank you, " + name + ". Who will go higher?"
-    ]));
-  }
+  // A new bid (a first bid at the starting price does not change the price, so we also look at the leader)
+  const newBid = g.status === "auction" && g.lotId === lastLotId && g.leaderId &&
+    (g.price !== lastPrice || g.leaderId !== lastLeaderId);
+  if (newBid && g.type === "anglaise") crier(bidLine(g));
 
   // The lot is sold
-  if (g.status === "sold" && lastStatus === "auction") {
-    speak(g.leaderId ? "Sold to " + g.leaderName + " for " + euros(g.price) + "!" : "No bids… the lot is unsold.");
-  }
+  if (g.status === "sold" && lastStatus === "auction") speak(soldLine(g));
 
   // The admin opens the catalogue
   const catalogue = (g.status || "lobby") === "lobby" && Boolean(g.showCatalogue);
-  if (catalogue && !lastCatalogue) speak("Ladies and gentlemen, here is the catalogue of today's sale. Look closely!");
+  if (catalogue && !lastCatalogue) speak(pick(COMMENTS.catalogue));
   lastCatalogue = catalogue;
 
   // The reveal: the roles, then the winner
   const lots = sessionLots(state.lots, state.config);
   const step = g.status === "reveal" ? g.revealStep || 0 : null;
   if (step !== null && step !== lastRevealStep) {
-    if (step === lots.length) speak("Now, let's reveal the secret roles!");
+    if (step === lots.length) speak(pick(COMMENTS.roles));
     if (step === lots.length + 1) {
       const scores = computeScores(state.players, lots, state.sales, getConfig(state.config).startMoney);
-      if (scores.length > 0) speak("And the winner of The Great Class Auction is… " + scores[0].name + ", with " + euros(scores[0].score) + "!");
+      if (scores.length > 0) speak(pick(COMMENTS.winner, { name: scores[0].name, score: euros(scores[0].score) }));
     }
   }
   lastRevealStep = step;
 
-  if (g.status === "auction" && g.lotId === lastLotId && g.price !== lastPrice && g.leaderId) {
+  if (newBid) {
     soundBid();
     const price = $("prix");
     if (price) {
@@ -554,6 +656,11 @@ function playSounds() {
       soundGavel();
       confetti(50);
     }
+  }
+  // Remember who led before, to spot a duel between two bidders
+  if ((g.leaderId || null) !== lastLeaderId) {
+    leaderBeforeLast = lastLeaderId;
+    lastLeaderId = g.leaderId || null;
   }
   lastPrice = g.price;
   lastStatus = g.status;
