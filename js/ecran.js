@@ -1,7 +1,7 @@
 // Projected screen: shows the current lot in big, then the final reveal
 import { db, ref, onValue, onChildAdded, serverNow } from "./firebase.js";
 import {
-  ROLES, TYPES, EMOJIS, euros, escapeHtml, setHtml, getConfig, sortLots, realPlayers,
+  ROLES, TYPES, EMOJIS, euros, ordinal, escapeHtml, setHtml, getConfig, sessionLots, realPlayers, randomItem,
   shownName, publicTitle, dutchPrice, lotResult, computeScores, finishLotIfNeeded,
   enableSound, soundTick, soundBid, soundGavel, soundRumor
 } from "./commun.js";
@@ -15,6 +15,30 @@ let lastPrice = null;
 let lastStatus = null;
 let lastLotId = null;
 let lastTickSecond = null;
+let lastAnnonce = "";
+let lastRevealStep = null;
+let lastCatalogue = false;
+let soundOn = false;
+
+// Auction words shown at the very end of the reveal
+const GLOSSARY = [
+  ["Auction", "A public sale where the highest offer wins."],
+  ["Auctioneer", "The person who runs the sale."],
+  ["Lot", "An object (or a group of objects) put up for sale."],
+  ["To bid / a bid", "To offer money for a lot / the offer itself."],
+  ["Bidder", "A person who makes a bid."],
+  ["To outbid", "To offer more than another bidder."],
+  ["Starting price", "The price at which the bidding begins."],
+  ["Reserve price", "The lowest price the seller will accept."],
+  ["Hammer price", "The final price, when the gavel falls."],
+  ["Gavel", "The small wooden hammer of the auctioneer."],
+  ["Going once, going twice… sold!", "The last call before the sale."],
+  ["Estimate", "An expert's guess of what a lot is worth."],
+  ["Fake / forgery", "A copy that pretends to be the real thing."],
+  ["English auction", "The price goes up until nobody bids more."],
+  ["Dutch auction", "The price goes down until someone buys."],
+  ["Sealed bid", "A secret offer, often in an envelope."]
+];
 
 // ---------- QR code to join ----------
 
@@ -26,6 +50,9 @@ $("url").textContent = playerUrl.replace(/^https?:\/\//, "");
 
 $("btn-son").addEventListener("click", () => {
   enableSound();
+  soundOn = true;
+  // Load the voices now, so they are ready for the first sentence
+  if (window.speechSynthesis) speechSynthesis.getVoices();
   document.documentElement.requestFullscreen().catch(() => {});
   $("btn-son").classList.add("cache");
 });
@@ -40,13 +67,13 @@ onValue(ref(db, "bids"), (snap) => { state.bids = snap.val() || {}; updateLive()
 onValue(ref(db, "sealed"), (snap) => { state.sealed = snap.val() || {}; render(); });
 onValue(ref(db, "config"), (snap) => { state.config = snap.val() || {}; render(); });
 
-// Rumors from La Commère
+// Rumours from the Gossip
 let rumorTimer = null;
 onChildAdded(ref(db, "rumors"), (snap) => {
   const rumor = snap.val();
   if (!rumor || rumor.t < openedAt - 10000) return;
   const box = $("rumeur");
-  box.innerHTML = "<small>Une rumeur circule dans la salle…</small>" + escapeHtml(rumor.text);
+  box.innerHTML = "<small>A rumour is going around the room…</small>" + escapeHtml(rumor.text);
   box.classList.remove("cache");
   // restart the animation
   box.style.animation = "none";
@@ -71,6 +98,31 @@ onChildAdded(ref(db, "reactions"), (snap) => {
   setTimeout(() => span.remove(), 3000);
 });
 
+// ---------- The auctioneer's voice ----------
+
+// Read a sentence aloud in English (if the admin turned the voice on)
+function speak(text) {
+  if (!soundOn || !getConfig(state.config).voice || !window.speechSynthesis) return;
+  speechSynthesis.cancel(); // never pile up sentences
+  const words = new SpeechSynthesisUtterance(text);
+  words.lang = "en-GB";
+  const voices = speechSynthesis.getVoices();
+  const voice = voices.find((v) => v.lang === "en-GB") || voices.find((v) => v.lang.startsWith("en"));
+  if (voice) words.voice = voice;
+  speechSynthesis.speak(words);
+}
+
+// Show a sentence of the auctioneer during an auction, and read it aloud
+let crierTimer = null;
+function crier(text) {
+  const box = $("crieur");
+  box.textContent = "“" + text + "”";
+  box.classList.remove("cache");
+  clearTimeout(crierTimer);
+  crierTimer = setTimeout(() => box.classList.add("cache"), 5000);
+  speak(text);
+}
+
 // Little paper confetti for the winners
 function confetti(count) {
   const colors = ["#c8331e", "#1b1712", "#d9b25a", "#e8e0d0"];
@@ -90,9 +142,12 @@ function confetti(count) {
 
 function render() {
   const status = state.game.status || "lobby";
-  $("accueil").classList.toggle("cache", status !== "lobby");
-  $("vue").classList.toggle("cache", status === "lobby");
-  if (status === "lobby") renderLobby();
+  const catalogue = status === "lobby" && Boolean(state.game.showCatalogue);
+  $("accueil").classList.toggle("cache", status !== "lobby" || catalogue);
+  $("vue").classList.toggle("cache", status === "lobby" && !catalogue);
+  if (status !== "auction") $("crieur").classList.add("cache");
+  if (status === "lobby" && !catalogue) renderLobby();
+  if (catalogue) renderCatalogue();
   if (status === "auction") renderAuction();
   if (status === "sold") renderSold();
   if (status === "reveal") renderReveal();
@@ -102,7 +157,7 @@ function render() {
 
 function header(right) {
   return `<header class="ecran-entete ligne-bas">
-    <span class="italique">Grande vente de la classe</span><span>${right}</span>
+    <span class="italique">The Great Class Auction</span><span>${right}</span>
   </header>`;
 }
 
@@ -110,27 +165,42 @@ function photo(lot, hideMystery) {
   if (hideMystery && lot.mystery) {
     return `<div class="ecran-photo"><span class="chiffre ecran-mystere">?</span></div>`;
   }
-  if (!lot.image) return `<div class="ecran-photo"><span class="gris italique">pas de photo</span></div>`;
+  if (!lot.image) return `<div class="ecran-photo"><span class="gris italique">no photo</span></div>`;
   return `<div class="ecran-photo"><img src="${escapeHtml(lot.image)}" alt=""></div>`;
 }
 
-function estimation(lot, hideMystery) {
-  if (hideMystery && lot.mystery) return "Estimation : ???";
-  if (!lot.estimateLow && !lot.estimateHigh) return "";
-  return "Estimation " + euros(lot.estimateLow) + " – " + euros(lot.estimateHigh);
-}
-
 function lotPosition(lotId) {
-  const lots = sortLots(state.lots);
+  const lots = sessionLots(state.lots, state.config);
   return { number: lots.findIndex((lot) => lot.id === lotId) + 1, total: lots.length };
 }
 
 function renderLobby() {
   const players = realPlayers(state.players);
   const start = getConfig(state.config).startMoney;
-  $("nb-inscrits").textContent = players.length + (players.length > 1 ? " enchérisseurs" : " enchérisseur") + " dans la salle";
+  $("nb-inscrits").textContent = players.length + (players.length === 1 ? " bidder" : " bidders") + " in the room";
   setHtml($("noms"), players.map((p) => `<span>${escapeHtml(p.name)}</span>`).join(""));
-  $("regle").textContent = "Chacun reçoit " + euros(start) + " et un rôle secret. Le but : finir la vente avec le plus gros patrimoine (argent + valeur des objets).";
+  $("regle").textContent = "Everyone gets " + euros(start) + " and a secret role. The goal: finish the sale with the biggest fortune (money + value of your objects).";
+}
+
+// All the lots of the sale, like a page of an auction catalogue
+function renderCatalogue() {
+  const lots = sessionLots(state.lots, state.config);
+  const cards = lots.map((lot, i) => `<div class="catalogue-lot">
+      ${photo(lot, true)}
+      <div class="gris">Lot ${String(i + 1).padStart(2, "0")} · ${TYPES[lot.type] || ""}</div>
+      <div class="italique">${escapeHtml(publicTitle(lot))}</div>
+    </div>`);
+  // More lots = more columns, so everything fits on the screen
+  let columns = 4;
+  if (lots.length > 12) columns = 6;
+  if (lots.length > 24) columns = 8;
+  // Photo height: the rows must fit in the screen
+  const rows = Math.max(1, Math.ceil(lots.length / columns));
+  const photoHeight = Math.min(30, Math.floor(75 / rows) - 6);
+  const html = header("Catalogue of the sale · " + lots.length + " lots") + `
+    <main class="catalogue ${columns > 4 ? "serre" : ""}" style="grid-template-columns: repeat(${columns}, minmax(0, 1fr)); --photo: ${photoHeight}vh;">${cards.join("")}</main>
+    <footer class="ecran-pied"><span class="gris ecran-nb">Look closely… some of these objects may not be what they seem.</span></footer>`;
+  setHtml($("vue"), html);
 }
 
 function renderAuction() {
@@ -140,17 +210,16 @@ function renderAuction() {
   const pos = lotPosition(g.lotId);
 
   const tags = [];
-  if (state.sales[g.lotId] && state.sales[g.lotId].resale) tags.push("remis en vente par un marchand");
-  if (g.rigged) tags.push("mise à prix truquée !");
+  if (state.sales[g.lotId] && state.sales[g.lotId].resale) tags.push("put back on sale by a dealer");
+  if (g.rigged) tags.push("rigged starting price!");
 
-  const html = header(TYPES[g.type] + " · lot " + pos.number + " sur " + pos.total) + `
+  const html = header(TYPES[g.type] + " · lot " + pos.number + " of " + pos.total) + `
     <main class="ecran-lot">
       ${photo(lot, true)}
       <div class="ecran-infos">
         <div class="chiffre ecran-numero">Lot ${String(pos.number).padStart(2, "0")}</div>
         <div class="italique ecran-nom">${escapeHtml(publicTitle(lot))}</div>
         ${lot.description && !lot.mystery ? `<div class="ecran-description">${escapeHtml(lot.description)}</div>` : ""}
-        <div class="gris ecran-estimation">${estimation(lot, true)}</div>
         ${tags.length > 0 ? `<div class="rouge ecran-estimation">${tags.join(" · ")}</div>` : ""}
         <div id="label-prix" class="gris ecran-label"></div>
         <div id="prix" class="chiffre ecran-prix"></div>
@@ -176,7 +245,7 @@ function feedHtml(lotId) {
     .filter((bid) => bid.lotId === lotId)
     .sort((a, b) => b.t - a.t)
     .slice(0, 8);
-  if (bids.length === 0) return `<div class="gris italique" style="margin-top: 1vh;">Aucune enchère pour l'instant.</div>`;
+  if (bids.length === 0) return `<div class="gris italique" style="margin-top: 1vh;">No bids yet.</div>`;
   return bids.map((bid, i) => {
     if (bid.retracted) {
       return `<div class="registre-ligne gris" style="text-decoration: line-through;"><span>${escapeHtml(bid.name)}</span><span>${euros(bid.amount)}</span></div>`;
@@ -195,39 +264,44 @@ function updateLive() {
 
   $("temps").textContent = String(seconds).padStart(2, "0");
   $("barre").style.width = Math.min(100, (left / g.duration) * 100) + "%";
-  $("nb").textContent = realPlayers(state.players).length + " enchérisseurs";
+  $("nb").textContent = realPlayers(state.players).length + " bidders";
 
   if (g.type === "anglaise") {
-    $("label-prix").textContent = g.leaderId ? "Enchère actuelle" : "Mise à prix";
+    $("label-prix").textContent = g.leaderId ? "Current bid" : "Starting price";
     $("prix").textContent = euros(g.price);
     setHtml($("meneur"), g.leaderId
-      ? `<span class="rouge">${escapeHtml(g.leaderName)}</span> mène l'enchère`
-      : "En attente de la première enchère…");
+      ? `<span class="rouge">${escapeHtml(g.leaderName)}</span> is leading`
+      : "Waiting for the first bid…");
     let annonce = "";
-    if (g.leaderId && left <= 5000) annonce = "Une fois…";
-    if (g.leaderId && left <= 3000) annonce = "Deux fois…";
+    if (g.leaderId && left <= 5000) annonce = "Going once…";
+    if (g.leaderId && left <= 3000) annonce = "Going twice…";
     $("annonce").textContent = annonce;
-    $("registre-titre").textContent = "Registre";
+    if (annonce && annonce !== lastAnnonce) speak(annonce);
+    lastAnnonce = annonce;
+    $("registre-titre").textContent = "Bid log";
     setHtml($("registre"), feedHtml(g.lotId));
   }
 
   if (g.type === "hollandaise") {
-    $("label-prix").textContent = "Le prix baisse…";
+    $("label-prix").textContent = "The price is going down…";
     $("prix").textContent = euros(g.leaderId ? g.price : dutchPrice(g, now));
-    $("meneur").textContent = "Le premier qui achète l'emporte !";
+    $("meneur").textContent = "The first one to buy wins!";
     $("annonce").textContent = "";
-    $("registre-titre").textContent = "Enchère hollandaise";
-    setHtml($("registre"), `<p class="gris">Le prix descend toutes les secondes. Appuie sur « J'achète » avant les autres… mais pas trop tôt !</p>`);
+    $("registre-titre").textContent = "Dutch auction";
+    setHtml($("registre"), `<p class="gris">The price drops every second. Press “I'll buy it” before everyone else… but not too early!</p>`);
   }
 
   if (g.type === "scelle") {
     const count = Object.keys(state.sealed[g.lotId] || {}).length;
-    $("label-prix").textContent = "Offres secrètes reçues";
+    $("label-prix").textContent = "Secret offers received";
     $("prix").textContent = count;
-    $("meneur").textContent = "Mise à prix : " + euros(g.startPrice);
-    $("annonce").textContent = left <= 5000 ? "Dernières secondes !" : "";
-    $("registre-titre").textContent = "Pli scellé";
-    setHtml($("registre"), `<p class="gris">Chacun propose un prix en secret. La meilleure offre gagne, et paie ce qu'elle a proposé.</p>`);
+    $("meneur").textContent = "Starting price: " + euros(g.startPrice);
+    const annonce = left <= 5000 ? "Last seconds!" : "";
+    $("annonce").textContent = annonce;
+    if (annonce && annonce !== lastAnnonce) speak("Last seconds to place your offers!");
+    lastAnnonce = annonce;
+    $("registre-titre").textContent = "Sealed bid";
+    setHtml($("registre"), `<p class="gris">Everyone offers a price in secret. The best offer wins, and pays what it offered.</p>`);
   }
 
   // Tick sound during the last 5 seconds
@@ -241,13 +315,13 @@ function renderSold() {
   if (!lot) return;
   const pos = lotPosition(g.lotId);
 
-  let stamp = `<div class="tampon ecran-tampon"><div class="chiffre">Invendu</div></div>`;
+  let stamp = `<div class="tampon ecran-tampon"><div class="chiffre">Unsold</div></div>`;
   let record = "";
   if (g.leaderId) {
-    stamp = `<div class="tampon ecran-tampon"><div class="chiffre">Adjugé</div><div class="italique" style="font-size: 0.45em;">à ${escapeHtml(g.leaderName)}</div></div>`;
+    stamp = `<div class="tampon ecran-tampon"><div class="chiffre">Sold</div><div class="italique" style="font-size: 0.45em;">to ${escapeHtml(g.leaderName)}</div></div>`;
     const otherPrices = Object.keys(state.sales).filter((id) => id !== g.lotId).map((id) => state.sales[id].price);
     if (otherPrices.length > 0 && g.price > Math.max(...otherPrices)) {
-      record = `<div class="chiffre rouge ecran-record">Nouveau record de la vente !</div>`;
+      record = `<div class="chiffre rouge ecran-record">New sale record!</div>`;
     }
   }
 
@@ -259,13 +333,13 @@ function renderSold() {
       .sort((a, b) => b.amount - a.amount)
       .slice(0, 8);
     if (list.length > 0) {
-      offers = `<div class="ecran-registre" style="margin-top: 3vh;"><div class="ligne-bas">Les offres secrètes</div>` +
+      offers = `<div class="ecran-registre" style="margin-top: 3vh;"><div class="ligne-bas">The secret offers</div>` +
         list.map((o) => `<div class="registre-ligne"><span>${escapeHtml(o.name)}</span><span>${euros(o.amount)}</span></div>`).join("") +
         `</div>`;
     }
   }
 
-  const html = header("Lot " + pos.number + " sur " + pos.total) + `
+  const html = header("Lot " + pos.number + " of " + pos.total) + `
     <main class="ecran-adjuge">
       ${photo(lot, true)}
       <div>
@@ -276,18 +350,27 @@ function renderSold() {
         ${offers}
       </div>
     </main>
-    <footer class="ecran-pied"><span class="gris ecran-nb">Prochain lot dans un instant…</span></footer>`;
+    <footer class="ecran-pied"><span class="gris ecran-nb">Next lot in a moment…</span></footer>`;
   setHtml($("vue"), html);
 }
 
 // ---------- Final reveal ----------
 
 function renderReveal() {
-  const lots = sortLots(state.lots);
+  const lots = sessionLots(state.lots, state.config);
   const step = state.game.revealStep || 0;
   if (step < lots.length) renderRevealLot(lots[step], step, lots.length);
   else if (step === lots.length) renderRevealRoles();
-  else renderPodium(lots);
+  else if (step === lots.length + 1) renderPodium(lots);
+  else renderGlossary();
+}
+
+function renderGlossary() {
+  const items = GLOSSARY.map(([word, meaning]) => `<div><b>${word}</b>${meaning}</div>`);
+  const html = header("Auction vocabulary") + `
+    <main class="lexique">${items.join("")}</main>
+    <footer class="ecran-pied"><span class="gris ecran-nb">Thank you for playing The Great Class Auction!</span></footer>`;
+  setHtml($("vue"), html);
 }
 
 function renderRevealLot(lot, index, total) {
@@ -300,31 +383,30 @@ function renderRevealLot(lot, index, total) {
     const result = lotResult(lot, sale, buyer);
     notes = result.notes;
     if (sale.resoldFrom && state.players[sale.resoldFrom]) {
-      notes.push("Revendu par " + state.players[sale.resoldFrom].name + " (le Marchand), qui l'avait payé " + euros(sale.firstPrice));
+      notes.push("Resold by " + state.players[sale.resoldFrom].name + " (the Dealer), who had paid " + euros(sale.firstPrice));
     }
     const sign = result.gain >= 0 ? "+" : "−";
     body = `<div class="revel-chiffres">
-      <div><div class="gris">Acheté par</div><div class="italique" style="font-size: 2.6vw;">${escapeHtml(buyer.name)}</div></div>
-      <div><div class="gris">Payé</div><div class="chiffre">${euros(result.paid)}</div></div>
-      <div><div class="gris">Valeur réelle</div><div class="chiffre">${euros(result.value)}</div></div>
-      <div><div class="gris">Résultat</div><div class="chiffre ${result.gain >= 0 ? "vert" : "rouge"}">${sign}${euros(Math.abs(result.gain))}</div></div>
+      <div><div class="gris">Bought by</div><div class="italique" style="font-size: 2.6vw;">${escapeHtml(buyer.name)}</div></div>
+      <div><div class="gris">Paid</div><div class="chiffre">${euros(result.paid)}</div></div>
+      <div><div class="gris">Real value</div><div class="chiffre">${euros(result.value)}</div></div>
+      <div><div class="gris">Result</div><div class="chiffre ${result.gain >= 0 ? "vert" : "rouge"}">${sign}${euros(Math.abs(result.gain))}</div></div>
     </div>`;
   } else {
     const value = lot.forgedBy ? 0 : lot.value;
-    body = `<div style="font-size: 2.6vw; margin-top: 4vh;">Invendu… il valait <span class="chiffre">${euros(value)}</span></div>`;
+    body = `<div style="font-size: 2.6vw; margin-top: 4vh;">Unsold… it was worth <span class="chiffre">${euros(value)}</span></div>`;
   }
 
   const flags = [];
-  if (lot.mystery) flags.push("Le lot mystère était…");
-  if (lot.fake) flags.push("C'était une contrefaçon !");
+  if (lot.mystery) flags.push("The mystery lot was…");
+  if (lot.fake) flags.push("It was a fake!");
 
-  const html = header("Révélation · lot " + (index + 1) + " sur " + total) + `
+  const html = header("Reveal · lot " + (index + 1) + " of " + total) + `
     <main class="revel-lot">
       ${photo(lot, false)}
       <div class="ecran-infos">
         ${flags.map((f) => `<div class="chiffre rouge" style="font-size: 2.4vw;">${f}</div>`).join("")}
         <div class="italique ecran-nom">${escapeHtml(lot.name)}</div>
-        <div class="gris ecran-estimation">${estimation(lot, false)}</div>
         ${body}
         ${notes.map((n) => `<div class="rouge italique" style="font-size: 1.8vw; margin-top: 2vh;">${escapeHtml(n)}</div>`).join("")}
       </div>
@@ -336,13 +418,13 @@ function renderRevealLot(lot, index, total) {
 function renderRevealRoles() {
   const players = realPlayers(state.players);
   const lines = players.map((p) => {
-    const role = ROLES[p.role] ? ROLES[p.role].name : "sans rôle";
+    const role = ROLES[p.role] ? ROLES[p.role].name : "no role";
     let extra = "";
-    if (p.partner && state.players[p.partner]) extra = " avec " + state.players[p.partner].name;
-    if (p.targetPlayer && state.players[p.targetPlayer]) extra = " contre " + state.players[p.targetPlayer].name;
+    if (p.partner && state.players[p.partner]) extra = " with " + state.players[p.partner].name;
+    if (p.targetPlayer && state.players[p.targetPlayer]) extra = " against " + state.players[p.targetPlayer].name;
     return `<div class="registre-ligne"><span>${escapeHtml(p.name)}</span><span class="italique">${escapeHtml(role + extra)}</span></div>`;
   });
-  const html = header("Révélation · les rôles secrets") + `
+  const html = header("Reveal · the secret roles") + `
     <main class="revel-roles">${lines.join("")}</main>
     <footer class="ecran-pied"></footer>`;
   setHtml($("vue"), html);
@@ -359,7 +441,7 @@ function renderPodium(lots) {
       <div>${escapeHtml(entry.name)}</div>
       <div class="gris italique" style="font-size: 1.4vw;">${escapeHtml(role)}</div>
       <div class="marche ${place === 1 ? "premier" : ""}" style="height: ${height};">
-        <span class="chiffre">${place === 1 ? "1er" : place + "e"} · ${euros(entry.score)}</span>
+        <span class="chiffre">${ordinal(place)} · ${euros(entry.score)}</span>
       </div>
     </div>`;
   }
@@ -388,16 +470,16 @@ function renderPodium(lots) {
     return `<div><div class="gris">${title}</div><div>${escapeHtml(who)}</div><div class="gris italique">${escapeHtml(detail)}</div></div>`;
   }
   const facts = [];
-  if (best) facts.push(fact("Meilleure affaire", best.name, best.lot + " · +" + euros(best.gain)));
-  if (worst && worst.gain < 0) facts.push(fact("Pire arnaque", worst.name, worst.lot + " · −" + euros(-worst.gain)));
-  if (spender) facts.push(fact("Plus gros dépensier", spender.name, euros(spender.amount) + " dépensés"));
-  if (record) facts.push(fact("Record de la vente", record.name, record.lot + " · " + euros(record.price)));
+  if (best) facts.push(fact("Best deal", best.name, best.lot + " · +" + euros(best.gain)));
+  if (worst && worst.gain < 0) facts.push(fact("Worst rip-off", worst.name, worst.lot + " · −" + euros(-worst.gain)));
+  if (spender) facts.push(fact("Biggest spender", spender.name, euros(spender.amount) + " spent"));
+  if (record) facts.push(fact("Sale record", record.name, record.lot + " · " + euros(record.price)));
 
   const others = scores.slice(3, 12)
-    .map((entry, i) => `${i + 4}e ${escapeHtml(entry.name)} ${euros(entry.score)}`)
+    .map((entry, i) => `${ordinal(i + 4)} ${escapeHtml(entry.name)} ${euros(entry.score)}`)
     .join(" · ");
 
-  const html = header("Classement final") + `
+  const html = header("Final ranking") + `
     <main style="display: flex; flex-direction: column; justify-content: space-between; min-height: 0;">
       <div class="podium">
         ${step(scores[1], 2, "22vh")}
@@ -407,7 +489,7 @@ function renderPodium(lots) {
       <div class="gris" style="font-size: 1.4vw; text-align: center;">${others}</div>
       <div class="stats">${facts.join("")}</div>
     </main>
-    <footer class="ecran-pied"><span class="gris ecran-nb">Score = argent restant + valeur réelle des objets + bonus des rôles</span></footer>`;
+    <footer class="ecran-pied"><span class="gris ecran-nb">Score = money left + real value of the objects + role bonuses</span></footer>`;
   if ($("vue")._lastHtml !== html) confetti(120);
   setHtml($("vue"), html);
 }
@@ -416,6 +498,48 @@ function renderPodium(lots) {
 
 function playSounds() {
   const g = state.game;
+  const lot = state.lots[g.lotId];
+
+  // A new lot starts
+  if (g.status === "auction" && lot && (lastStatus !== "auction" || g.lotId !== lastLotId)) {
+    const intro = "Lot " + lotPosition(g.lotId).number + ": " + publicTitle(lot) + ". ";
+    if (g.type === "anglaise") crier(intro + "Who will start the bidding at " + euros(g.startPrice) + "?");
+    if (g.type === "hollandaise") crier(intro + "The price starts at " + euros(g.startPrice) + " and goes down. Who will stop it?");
+    if (g.type === "scelle") crier(intro + "Sealed bids only: place your secret offers now!");
+  }
+
+  // A new bid in an English auction
+  if (g.status === "auction" && g.type === "anglaise" && g.lotId === lastLotId && g.price !== lastPrice && g.leaderId) {
+    const name = g.leaderName;
+    crier(randomItem([
+      euros(g.price) + " from " + name + "! Do I hear " + euros(g.price + 10) + "?",
+      "I have " + euros(g.price) + ", " + name + " is leading. Any advance?",
+      euros(g.price) + "! Thank you, " + name + ". Who will go higher?"
+    ]));
+  }
+
+  // The lot is sold
+  if (g.status === "sold" && lastStatus === "auction") {
+    speak(g.leaderId ? "Sold to " + g.leaderName + " for " + euros(g.price) + "!" : "No bids… the lot is unsold.");
+  }
+
+  // The admin opens the catalogue
+  const catalogue = (g.status || "lobby") === "lobby" && Boolean(g.showCatalogue);
+  if (catalogue && !lastCatalogue) speak("Ladies and gentlemen, here is the catalogue of today's sale. Look closely!");
+  lastCatalogue = catalogue;
+
+  // The reveal: the roles, then the winner
+  const lots = sessionLots(state.lots, state.config);
+  const step = g.status === "reveal" ? g.revealStep || 0 : null;
+  if (step !== null && step !== lastRevealStep) {
+    if (step === lots.length) speak("Now, let's reveal the secret roles!");
+    if (step === lots.length + 1) {
+      const scores = computeScores(state.players, lots, state.sales, getConfig(state.config).startMoney);
+      if (scores.length > 0) speak("And the winner of The Great Class Auction is… " + scores[0].name + ", with " + euros(scores[0].score) + "!");
+    }
+  }
+  lastRevealStep = step;
+
   if (g.status === "auction" && g.lotId === lastLotId && g.price !== lastPrice && g.leaderId) {
     soundBid();
     const price = $("prix");

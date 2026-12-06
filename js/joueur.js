@@ -1,7 +1,7 @@
 // Player page (on the phone): join, bid, use your role power
 import { db, ref, onValue, set, update, push, get, runTransaction, onDisconnect, serverNow } from "./firebase.js";
 import {
-  ROLES, MISSIONS, RUMEURS, EMOJIS, TYPES, euros, escapeHtml, setHtml, getConfig, sortLots,
+  ROLES, BASIC_ROLE, MISSIONS, RUMEURS, EMOJIS, TYPES, euros, ordinal, escapeHtml, setHtml, getConfig, sessionLots,
   realPlayers, enabledRoles, rolePack, randomItem, shownName, publicTitle, isFake, dutchPrice, computeScores
 } from "./commun.js";
 
@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 
 let myId = null;
 let roleVisible = false;
-let sosieTarget = ""; // player chosen by Le Sosie for his next bid
+let sosieTarget = ""; // player chosen by the Impostor for their next bid
 let lastReaction = 0;
 let lastLotId = null;
 
@@ -29,7 +29,7 @@ onValue(ref(db, "lots"), (snap) => { state.lots = snap.val() || {}; render(); })
 onValue(ref(db, "sales"), (snap) => { state.sales = snap.val() || {}; render(); });
 onValue(ref(db, "bids"), (snap) => { state.bids = snap.val() || {}; });
 onValue(ref(db, "sealed"), (snap) => { state.sealed = snap.val() || {}; render(); });
-onValue(ref(db, "config"), (snap) => { state.config = snap.val() || {}; });
+onValue(ref(db, "config"), (snap) => { state.config = snap.val() || {}; render(); });
 onValue(ref(db, "roles"), (snap) => { state.roles = snap.val(); });
 onValue(ref(db, "players"), (snap) => {
   state.players = snap.val() || {};
@@ -73,29 +73,30 @@ async function join() {
   const name = $("nom").value.trim().slice(0, 20);
   const id = makeId(name);
   if (!id) {
-    $("erreur-connexion").textContent = "Entre ton prénom.";
+    $("erreur-connexion").textContent = "Type your first name.";
     return;
   }
   const snap = await get(ref(db, "players/" + id));
   const existing = snap.val();
   const itIsMe = localStorage.getItem("encheres-id") === id;
   if (existing && existing.name && existing.online && !itIsMe) {
-    $("erreur-connexion").textContent = "Ce prénom est déjà pris : ajoute l'initiale de ton nom.";
+    $("erreur-connexion").textContent = "This name is already taken: add the first letter of your last name.";
     return;
   }
 
   if (!existing || !existing.name) {
-    const start = getConfig(state.config).startMoney;
+    const config = getConfig(state.config);
+    const start = config.startMoney;
     let data = { name: name, money: start, joinedAt: serverNow() };
-    // Someone who arrives late gets a role straight away (not Les Associés, they need a pair)
+    // Someone who arrives late gets a role straight away (not the Partners, they need a pair).
+    // They get a special role with the same chance as the slider, otherwise the basic role.
     if (state.game.rolesGiven) {
       const roles = enabledRoles(state.roles).filter((r) => r !== "associes");
-      if (roles.length > 0) {
-        const role = randomItem(roles);
-        data = { ...data, ...rolePack(role, sortLots(state.lots), start) };
-        const others = realPlayers(state.players);
-        if (role === "rival" && others.length > 0) data.targetPlayer = randomItem(others).id;
-      }
+      let role = BASIC_ROLE;
+      if (roles.length > 0 && Math.random() * 100 < config.rolePercent) role = randomItem(roles);
+      data = { ...data, ...rolePack(role, sessionLots(state.lots, state.config), start) };
+      const others = realPlayers(state.players);
+      if (role === "rival" && others.length > 0) data.targetPlayer = randomItem(others).id;
     }
     await set(ref(db, "players/" + id), data);
   }
@@ -139,12 +140,12 @@ function addNote(text) {
 }
 
 function lotNumber(lotId) {
-  return sortLots(state.lots).findIndex((lot) => lot.id === lotId) + 1;
+  return sessionLots(state.lots, state.config).findIndex((lot) => lot.id === lotId) + 1;
 }
 
 function lotLabel(lotId) {
   const lot = state.lots[lotId];
-  return "le lot " + lotNumber(lotId) + " (" + publicTitle(lot) + ")";
+  return "lot " + lotNumber(lotId) + " (" + publicTitle(lot) + ")";
 }
 
 // Value used by the info powers (a forged lot is worth nothing)
@@ -157,7 +158,7 @@ function isBlocked(p) {
 }
 
 function myLots() {
-  return sortLots(state.lots).filter((lot) => state.sales[lot.id] && state.sales[lot.id].playerId === myId);
+  return sessionLots(state.lots, state.config).filter((lot) => state.sales[lot.id] && state.sales[lot.id].playerId === myId);
 }
 
 // ---------- Rendering ----------
@@ -189,12 +190,12 @@ function render() {
 function renderRole(p) {
   let html;
   if (!p.role) {
-    html = `<span class="gris">Ton rôle secret arrive bientôt…</span>`;
+    html = `<span class="gris">Your secret role is coming soon…</span>`;
   } else if (!roleVisible) {
-    html = `<span class="gris">Ton rôle secret</span><br><span class="italique">Touche ici pour le voir</span> <span class="gris">(cache ton écran !)</span>`;
+    html = `<span class="gris">Your secret role</span><br><span class="italique">Tap here to see it</span> <span class="gris">(hide your screen!)</span>`;
   } else {
     const role = ROLES[p.role];
-    html = `<span class="gris">Ton rôle secret · touche pour le cacher</span><br>
+    html = `<span class="gris">Your secret role · tap to hide it</span><br>
       <span class="italique">${role.name}</span><br>${role.text}${roleSecret(p)}`;
   }
   setHtml($("carte-role"), html);
@@ -207,28 +208,34 @@ $("carte-role").addEventListener("click", () => {
 
 // Secret information given by some roles
 function roleSecret(p) {
-  const lots = sortLots(state.lots);
+  const lots = sessionLots(state.lots, state.config);
   const name = (id) => escapeHtml(state.players[id] ? state.players[id].name : "?");
 
   if (p.role === "directeur") {
-    const items = lots.map((lot) => `<li>${escapeHtml(lot.name)}${lot.mystery ? " <span class='gris'>(lot mystère)</span>" : ""}</li>`);
+    const items = lots.map((lot) => `<li>${escapeHtml(lot.name)}${lot.mystery ? " <span class='gris'>(mystery lot)</span>" : ""}</li>`);
     return "<ol>" + items.join("") + "</ol>";
+  }
+  if (p.role === "estimateur" && p.estimates) {
+    const items = lots
+      .filter((lot) => p.estimates[lot.id] !== undefined)
+      .map((lot) => `<li>Lot ${lotNumber(lot.id)} · ${escapeHtml(publicTitle(lot))}: about <b>${euros(p.estimates[lot.id])}</b></li>`);
+    return "<ul>" + items.join("") + "</ul>";
   }
   if (p.role === "initie" && state.lots[p.targetLot]) {
     const lot = state.lots[p.targetLot];
-    return `<p>Tu sais que le lot ${lotNumber(p.targetLot)} (${escapeHtml(lot.name)}) vaut exactement <b>${euros(lot.value)}</b>.</p>`;
+    return `<p>You know that lot ${lotNumber(p.targetLot)} (${escapeHtml(lot.name)}) is worth exactly <b>${euros(lot.value)}</b>.</p>`;
   }
   if (p.role === "collectionneur" && state.lots[p.targetLot]) {
-    return `<p>Ton coup de cœur : le lot ${lotNumber(p.targetLot)} (${escapeHtml(state.lots[p.targetLot].name)}).</p>`;
+    return `<p>Your favourite: lot ${lotNumber(p.targetLot)} (${escapeHtml(state.lots[p.targetLot].name)}).</p>`;
   }
   if (p.role === "visionnaire" && lots.length > 0) {
     let best = lots[0];
     for (const lot of lots) if (Number(lot.value) > Number(best.value)) best = lot;
-    return `<p>Le lot le plus précieux est le lot ${lotNumber(best.id)} (${escapeHtml(publicTitle(best))}).</p>`;
+    return `<p>The most valuable lot is lot ${lotNumber(best.id)} (${escapeHtml(publicTitle(best))}).</p>`;
   }
-  if (p.role === "associes" && p.partner) return `<p>Ton associé : <b>${name(p.partner)}</b>.</p>`;
-  if (p.role === "rival" && p.targetPlayer) return `<p>Ton ennemi juré : <b>${name(p.targetPlayer)}</b>.</p>`;
-  if (p.role === "aventurier" && p.mission) return `<p>Ta mission : <b>${MISSIONS[p.mission]}</b></p>`;
+  if (p.role === "associes" && p.partner) return `<p>Your partner: <b>${name(p.partner)}</b>.</p>`;
+  if (p.role === "rival" && p.targetPlayer) return `<p>Your sworn enemy: <b>${name(p.targetPlayer)}</b>.</p>`;
+  if (p.role === "aventurier" && p.mission) return `<p>Your mission: <b>${MISSIONS[p.mission]}</b></p>`;
   return "";
 }
 
@@ -238,45 +245,40 @@ function renderLot(p) {
   let html = "";
 
   if (status === "lobby") {
-    html = `<p class="italique gris" style="text-align: center;">La vente va bientôt commencer. Regarde l'écran !</p>`;
+    html = `<p class="italique gris" style="text-align: center;">The sale is about to begin. Look at the screen!</p>`;
   }
 
   if ((status === "auction" || status === "sold") && state.lots[g.lotId]) {
     const lot = state.lots[g.lotId];
-    // Le Directeur knows what the mystery lot is
+    // The Director knows what the mystery lot is
     const hidden = lot.mystery && p.role !== "directeur";
     const picture = hidden || !lot.image
       ? `<div class="vignette chiffre">?</div>`
       : `<img src="${escapeHtml(lot.image)}" alt="">`;
-    let estimate = "";
-    if (!hidden && (lot.estimateLow || lot.estimateHigh)) {
-      estimate = `<div class="gris" style="font-size: 13px;">Estimation ${euros(lot.estimateLow)} – ${euros(lot.estimateHigh)}</div>`;
-    }
     html = `<div class="joueur-lot">${picture}<div>
       <div class="gris" style="font-size: 13px;">Lot ${lotNumber(g.lotId)} · ${TYPES[g.type] || ""}</div>
-      <div class="italique" style="font-size: 18px;">${escapeHtml(hidden ? "Lot mystère" : lot.name)}</div>
-      ${estimate}
+      <div class="italique" style="font-size: 18px;">${escapeHtml(hidden ? "Mystery lot" : lot.name)}</div>
     </div></div>`;
 
     if (p.role === "expert" && isFake(lot)) {
-      html += `<p class="rouge">Ton œil d'expert ne te trompe pas : c'est une contrefaçon !</p>`;
+      html += `<p class="rouge">Your expert eye never lies: this is a fake!</p>`;
     }
 
     if (status === "sold") {
       if (!g.leaderId) {
-        html += `<p class="gris">Invendu.</p>`;
+        html += `<p class="gris">Unsold.</p>`;
       } else if (g.leaderId === myId) {
         const sale = state.sales[g.lotId];
         const paid = sale && sale.playerId === myId ? sale.price : g.price;
-        html += `<p class="chiffre rouge" style="font-size: 24px;">Adjugé ! Le lot est à toi pour ${euros(paid)}</p>`;
+        html += `<p class="chiffre rouge" style="font-size: 24px;">Sold! The lot is yours for ${euros(paid)}</p>`;
       } else {
-        html += `<p>Adjugé à <b>${escapeHtml(g.leaderName)}</b> pour ${euros(g.price)}.</p>`;
+        html += `<p>Sold to <b>${escapeHtml(g.leaderName)}</b> for ${euros(g.price)}.</p>`;
       }
     }
   }
 
   if (status === "reveal") {
-    html = `<p class="italique" style="text-align: center; font-size: 20px;">C'est l'heure des révélations : regarde l'écran !</p>`;
+    html = `<p class="italique" style="text-align: center; font-size: 20px;">Time for the big reveal: look at the screen!</p>`;
   }
   setHtml($("lot"), html);
 }
@@ -289,11 +291,21 @@ function updateLive() {
   const now = serverNow();
   const inAuction = g.status === "auction";
 
-  // Blocked by Le Saboteur
+  // Blocked by the Saboteur
   const blockedLeft = (p.blockedUntil || 0) - now;
   $("bloque").classList.toggle("cache", blockedLeft <= 0);
   if (blockedLeft > 0) {
-    $("bloque").textContent = "Un saboteur t'a bloqué ! Plus d'enchères pendant " + Math.ceil(blockedLeft / 1000) + " s.";
+    $("bloque").textContent = "A saboteur blocked you! No bidding for " + Math.ceil(blockedLeft / 1000) + " s.";
+  }
+
+  // The Sniper's button only works in the last 3 seconds of an English auction
+  const snipeButton = document.querySelector('[data-pouvoir="sniper"]');
+  if (snipeButton) {
+    const timeLeft = (g.endsAt || 0) - now;
+    const canSnipe = inAuction && g.type === "anglaise" && g.leaderId !== myId && timeLeft > 0 && timeLeft <= 3000 &&
+      !isBlocked(p) && snipeAmount() <= p.money;
+    snipeButton.disabled = !canSnipe;
+    snipeButton.textContent = canSnipe ? "SNIPE! Bid " + euros(snipeAmount()) : "Snipe (last 3 seconds only)";
   }
 
   $("live").classList.toggle("cache", !inAuction);
@@ -308,26 +320,26 @@ function updateLive() {
 
   if (g.type === "anglaise") {
     $("prix").textContent = euros(g.price);
-    if (!g.leaderId) $("meneur").textContent = "Mise à prix · " + seconds;
-    else if (g.leaderId === myId) $("meneur").textContent = "C'est toi qui mènes ! · " + seconds;
-    else $("meneur").textContent = g.leaderName + " mène · " + seconds;
-    $("btn-encherir").textContent = "Enchérir " + euros(nextAmount());
+    if (!g.leaderId) $("meneur").textContent = "Starting price · " + seconds;
+    else if (g.leaderId === myId) $("meneur").textContent = "You are leading! · " + seconds;
+    else $("meneur").textContent = g.leaderName + " is leading · " + seconds;
+    $("btn-encherir").textContent = "Bid " + euros(nextAmount());
     $("btn-encherir").disabled = g.leaderId === myId || isBlocked(p);
   }
 
   if (g.type === "hollandaise") {
     const price = g.leaderId ? g.price : dutchPrice(g, now);
     $("prix").textContent = euros(price);
-    $("meneur").textContent = "Le prix baisse · " + seconds;
-    $("btn-acheter").textContent = "J'achète à " + euros(price) + " !";
+    $("meneur").textContent = "The price is going down · " + seconds;
+    $("btn-acheter").textContent = "I'll buy it for " + euros(price) + "!";
     $("btn-acheter").disabled = Boolean(g.leaderId) || price <= 0 || price > p.money || isBlocked(p);
   }
 
   if (g.type === "scelle") {
     $("prix").textContent = "?";
-    $("meneur").textContent = "Mise à prix " + euros(g.startPrice) + " · " + seconds;
+    $("meneur").textContent = "Starting price " + euros(g.startPrice) + " · " + seconds;
     const offers = state.sealed[g.lotId] || {};
-    $("mon-offre").textContent = offers[myId] ? "Ton offre secrète : " + euros(offers[myId].amount) + " (tu peux la changer)" : "Tu n'as pas encore fait d'offre.";
+    $("mon-offre").textContent = offers[myId] ? "Your secret offer: " + euros(offers[myId].amount) + " (you can change it)" : "You have not made an offer yet.";
   }
 }
 
@@ -356,17 +368,18 @@ document.querySelectorAll("[data-plus]").forEach((button) => {
 $("btn-encherir").addEventListener("click", () => bid(nextAmount()));
 $("montant").addEventListener("input", updateLive);
 
-async function bid(amount) {
+// snipe: bid of the Sniper, the timer does not restart
+async function bid(amount, snipe) {
   const p = me();
   const g = state.game;
   if (g.status !== "auction" || g.type !== "anglaise") return;
-  if (isBlocked(p)) return say("Tu es bloqué par un saboteur !");
-  if (g.leaderId === myId) return say("C'est déjà toi qui mènes !");
+  if (isBlocked(p)) return say("You are blocked by a saboteur!");
+  if (g.leaderId === myId) return say("You are already leading!");
   const min = g.leaderId ? g.price + 1 : g.startPrice;
-  if (!(amount > 0) || amount < min) return say("Il faut proposer au moins " + euros(Math.max(min, 1)) + ".");
-  if (amount > p.money) return say("Tu n'as pas assez d'argent (" + euros(p.money) + ").");
+  if (!(amount > 0) || amount < min) return say("You must offer at least " + euros(Math.max(min, 1)) + ".");
+  if (amount > p.money) return say("You do not have enough money (" + euros(p.money) + ").");
 
-  // Le Sosie can show the name of another player
+  // The Impostor can show the name of another player
   let name = shownName(p);
   const useSosie = p.role === "sosie" && sosieTarget && state.players[sosieTarget] && usesOf(p, "sosie") < 2;
   if (useSosie) name = shownName(state.players[sosieTarget]);
@@ -382,12 +395,14 @@ async function bid(amount) {
     current.price = amount;
     current.leaderId = myId;
     current.leaderName = name;
-    // The countdown starts again (but never gets shorter)
-    current.endsAt = Math.max(current.endsAt, now + countdown);
-    current.duration = current.endsAt - now;
+    // The countdown starts again (but never gets shorter), except for a snipe
+    if (!snipe) {
+      current.endsAt = Math.max(current.endsAt, now + countdown);
+      current.duration = current.endsAt - now;
+    }
     return current;
   });
-  if (!result.committed) return say("Trop tard : quelqu'un a été plus rapide !");
+  if (!result.committed) return say("Too late: someone was faster!");
 
   await push(ref(db, "bids"), { lotId: lotId, playerId: myId, name: name, amount: amount, t: serverNow() });
   if (useSosie) {
@@ -396,6 +411,13 @@ async function bid(amount) {
   }
   $("montant").value = "";
   say("");
+  return true;
+}
+
+// The Sniper bids just €1 more than the current price
+function snipeAmount() {
+  const g = state.game;
+  return g.leaderId ? g.price + 1 : g.startPrice;
 }
 
 // ---------- Dutch auction ----------
@@ -404,7 +426,7 @@ $("btn-acheter").addEventListener("click", async () => {
   const p = me();
   const g = state.game;
   if (g.status !== "auction" || g.type !== "hollandaise") return;
-  if (isBlocked(p)) return say("Tu es bloqué par un saboteur !");
+  if (isBlocked(p)) return say("You are blocked by a saboteur!");
   const lotId = g.lotId;
   const result = await runTransaction(ref(db, "game"), (current) => {
     if (!current || current.status !== "auction" || current.lotId !== lotId || current.leaderId) return;
@@ -418,7 +440,7 @@ $("btn-acheter").addEventListener("click", async () => {
     current.endsAt = now; // sold right now
     return current;
   });
-  if (!result.committed) say("Trop tard, ou pas assez d'argent !");
+  if (!result.committed) say("Too late, or not enough money!");
 });
 
 // ---------- Sealed bid ----------
@@ -428,9 +450,9 @@ $("btn-offre").addEventListener("click", async () => {
   const g = state.game;
   if (g.status !== "auction" || g.type !== "scelle") return;
   const amount = Math.round(Number($("offre").value));
-  if (!(amount >= Math.max(g.startPrice, 1))) return say("Il faut proposer au moins " + euros(Math.max(g.startPrice, 1)) + ".");
-  if (amount > p.money) return say("Tu n'as pas assez d'argent (" + euros(p.money) + ").");
-  if (serverNow() >= g.endsAt) return say("Trop tard, le pli est fermé !");
+  if (!(amount >= Math.max(g.startPrice, 1))) return say("You must offer at least " + euros(Math.max(g.startPrice, 1)) + ".");
+  if (amount > p.money) return say("You do not have enough money (" + euros(p.money) + ").");
+  if (serverNow() >= g.endsAt) return say("Too late, the envelope is closed!");
   await set(ref(db, "sealed/" + g.lotId + "/" + myId), { amount: amount, t: serverNow() });
   $("offre").value = "";
   say("");
@@ -453,71 +475,76 @@ function powersHtml(p) {
   let html = "";
 
   if (p.role === "malin") {
-    html = powerButton("malin", "Estimer cet objet (" + left(2) + " restant)", !inAuction || left(2) <= 0);
+    html = powerButton("malin", "Estimate this object (" + left(2) + " left)", !inAuction || left(2) <= 0);
   }
   if (p.role === "voyant") {
-    html = powerButton("voyant", "Plus ou moins cher que l'enchère ? (" + left(2) + " restant)", !inAuction || left(2) <= 0);
+    html = powerButton("voyant", "Worth more or less than the bid? (" + left(2) + " left)", !inAuction || left(2) <= 0);
   }
   if (p.role === "espion") {
     html = `<select id="pouvoir-cible">${playerOptions}</select>` +
-      powerButton("espion", "Voir son argent (" + left(2) + " restant)", left(2) <= 0 || others.length === 0);
+      powerButton("espion", "See their money (" + left(2) + " left)", left(2) <= 0 || others.length === 0);
   }
   if (p.role === "saboteur") {
     html = `<select id="pouvoir-cible">${playerOptions}</select>` +
-      powerButton("saboteur", "Le bloquer 15 secondes (" + left(1) + " restant)", left(1) <= 0 || others.length === 0 || !playing);
+      powerButton("saboteur", "Block them for 15 seconds (" + left(1) + " left)", left(1) <= 0 || others.length === 0 || !playing);
   }
   if (p.role === "commere") {
     const options = RUMEURS.map((r, i) => `<option value="${i}">${escapeHtml(r)}</option>`).join("");
     html = `<select id="pouvoir-rumeur">${options}</select>` +
-      powerButton("commere", "Lancer la rumeur (" + left(2) + " restant)", left(2) <= 0 || !playing);
+      powerButton("commere", "Post the rumour (" + left(2) + " left)", left(2) <= 0 || !playing);
   }
   if (p.role === "emprunteur") {
-    html = powerButton("emprunteur", p.loan ? "Emprunt déjà fait" : "Emprunter 500 € (à rendre 750 €)", Boolean(p.loan) || !playing);
+    html = powerButton("emprunteur", p.loan ? "Loan already taken" : "Borrow €500 (pay back €750)", Boolean(p.loan) || !playing);
   }
   if (p.role === "flambeur") {
     const lots = myLots().filter((l) => !state.sales[l.id].flip);
     const options = lots.map((l) => `<option value="${l.id}">${escapeHtml(publicTitle(l))}</option>`).join("");
-    if (left(1) <= 0) html = `<p class="gris" style="margin: 0;">Pouvoir déjà utilisé.</p>`;
-    else if (lots.length === 0) html = `<p class="gris" style="margin: 0;">Achète d'abord un objet.</p>`;
-    else html = `<select id="pouvoir-lot">${options}</select>` + powerButton("flambeur", "Double ou rien !", !playing);
+    if (left(1) <= 0) html = `<p class="gris" style="margin: 0;">Power already used.</p>`;
+    else if (lots.length === 0) html = `<p class="gris" style="margin: 0;">Buy an object first.</p>`;
+    else html = `<select id="pouvoir-lot">${options}</select>` + powerButton("flambeur", "Double or nothing!", !playing);
   }
   if (p.role === "faussaire") {
-    html = powerButton("faussaire", "Falsifier ce lot en secret (" + left(1) + " restant)", !inAuction || left(1) <= 0 || Boolean(lot && lot.forgedBy));
+    html = powerButton("faussaire", "Secretly forge this lot (" + left(1) + " left)", !inAuction || left(1) <= 0 || Boolean(lot && lot.forgedBy));
   }
   if (p.role === "bluffeur") {
     const canRetract = inAuction && g.type === "anglaise" && g.leaderId === myId;
-    html = powerButton("bluffeur", "Retirer ma dernière enchère (" + left(1) + " restant)", !canRetract || left(1) <= 0);
+    html = powerButton("bluffeur", "Take back my last bid (" + left(1) + " left)", !canRetract || left(1) <= 0);
   }
   if (p.role === "vereux") {
-    html = `<input id="pouvoir-prix" type="number" inputmode="numeric" min="0" placeholder="Mise à prix du prochain lot (€)">` +
-      powerButton("vereux", "Truquer la mise à prix (" + left(1) + " restant)", left(1) <= 0 || !nextLotExists());
+    html = `<input id="pouvoir-prix" type="number" inputmode="numeric" min="0" placeholder="Starting price of the next lot (€)">` +
+      powerButton("vereux", "Rig the starting price (" + left(1) + " left)", left(1) <= 0 || !nextLotExists());
   }
   if (p.role === "sosie") {
     if (left(2) > 0) {
       const options = others.map((o) => `<option value="${o.id}" ${o.id === sosieTarget ? "selected" : ""}>${escapeHtml(o.name)}</option>`).join("");
-      html = `<label class="gris" style="font-size: 13px;">Ta prochaine enchère s'affichera sous le nom de… (${left(2)} restant)</label>
-        <select id="pouvoir-sosie"><option value="">Mon vrai nom</option>${options}</select>`;
+      html = `<label class="gris" style="font-size: 13px;">Your next bid will be shown under the name of… (${left(2)} left)</label>
+        <select id="pouvoir-sosie"><option value="">My real name</option>${options}</select>`;
     } else {
-      html = `<p class="gris" style="margin: 0;">Tu as utilisé tes 2 déguisements.</p>`;
+      html = `<p class="gris" style="margin: 0;">You have used your 2 disguises.</p>`;
     }
   }
   if (p.role === "marchand") {
     const lots = myLots().filter((l) => !state.sales[l.id].resale && !(inAuction && l.id === g.lotId));
     const options = lots.map((l) => `<option value="${l.id}">${escapeHtml(publicTitle(l))}</option>`).join("");
-    if (left(1) <= 0) html = `<p class="gris" style="margin: 0;">Pouvoir déjà utilisé.</p>`;
-    else if (lots.length === 0) html = `<p class="gris" style="margin: 0;">Achète d'abord un objet.</p>`;
-    else html = `<select id="pouvoir-lot">${options}</select>` + powerButton("marchand", "Le remettre en vente", !playing);
+    if (left(1) <= 0) html = `<p class="gris" style="margin: 0;">Power already used.</p>`;
+    else if (lots.length === 0) html = `<p class="gris" style="margin: 0;">Buy an object first.</p>`;
+    else html = `<select id="pouvoir-lot">${options}</select>` + powerButton("marchand", "Put it back on sale", !playing);
+  }
+
+  if (p.role === "sniper") {
+    if (left(1) <= 0) html = `<p class="gris" style="margin: 0;">Power already used.</p>`;
+    else html = powerButton("sniper", "Snipe (last 3 seconds only)", true);
   }
 
   if (!html) return "";
-  return `<div class="encadre"><h3>Ton pouvoir</h3><div class="colonne">${html}</div></div>`;
+  return `<div class="encadre"><h3>Your power</h3><div class="colonne">${html}</div></div>`;
 }
 
 // Is there still a lot to sell after the current one?
 function nextLotExists() {
   const g = state.game;
   const done = g.done || {};
-  return sortLots(state.lots).some((lot) => !done[lot.id] && !(g.status === "auction" && lot.id === g.lotId));
+  return sessionLots(state.lots, state.config).some((lot) => !done[lot.id] && !(g.status === "auction" && lot.id === g.lotId));
 }
 
 $("pouvoirs").addEventListener("change", (e) => {
@@ -550,40 +577,40 @@ async function usePower(power) {
   if (power === "malin") {
     // A guess that can be wrong by 20 % at most
     const guess = Math.round((baseValue(lot) * (0.8 + Math.random() * 0.4)) / 10) * 10;
-    await addNote("Tu estimes que " + lotLabel(g.lotId) + " vaut environ " + euros(guess) + ".");
+    await addNote("You think " + lotLabel(g.lotId) + " is worth about " + euros(guess) + ".");
   }
 
   if (power === "voyant") {
     let price = g.leaderId ? g.price : g.startPrice;
     if (g.type === "hollandaise" && !g.leaderId) price = dutchPrice(g, now);
     const more = baseValue(lot) > price;
-    await addNote("Ta vision : " + lotLabel(g.lotId) + " vaut " + (more ? "PLUS" : "MOINS") + " que " + euros(price) + ".");
+    await addNote("Your vision: " + lotLabel(g.lotId) + " is worth " + (more ? "MORE" : "LESS") + " than " + euros(price) + ".");
   }
 
   if (power === "espion") {
     const target = state.players[$("pouvoir-cible").value];
     if (!target) return;
-    await addNote("Il reste " + euros(target.money) + " à " + target.name + ".");
+    await addNote(target.name + " has " + euros(target.money) + " left.");
   }
 
   if (power === "saboteur") {
     const targetId = $("pouvoir-cible").value;
     if (!state.players[targetId]) return;
     await set(ref(db, "players/" + targetId + "/blockedUntil"), now + 15000);
-    await addNote("Tu as bloqué " + state.players[targetId].name + " pendant 15 secondes.");
+    await addNote("You blocked " + state.players[targetId].name + " for 15 seconds.");
   }
 
   if (power === "commere") {
     const text = RUMEURS[Number($("pouvoir-rumeur").value)];
     await push(ref(db, "rumors"), { text: text, t: now });
-    await addNote("Rumeur lancée : « " + text + " »");
+    await addNote("Rumour posted: “" + text + "”");
   }
 
   if (power === "emprunteur") {
     if (p.loan) return;
     await runTransaction(ref(db, "players/" + myId + "/money"), (money) => (money || 0) + 500);
     await set(ref(db, "players/" + myId + "/loan"), true);
-    await addNote("Tu as emprunté 500 €. Tu devras en rendre 750 à la fin.");
+    await addNote("You borrowed €500. You will have to pay back €750 at the end.");
   }
 
   if (power === "flambeur") {
@@ -591,13 +618,13 @@ async function usePower(power) {
     if (!state.sales[lotId]) return;
     const flip = Math.random() < 0.5 ? "double" : "rien";
     await set(ref(db, "sales/" + lotId + "/flip"), flip);
-    await addNote("Double ou rien sur " + lotLabel(lotId) + " : " +
-      (flip === "double" ? "GAGNÉ, sa valeur est doublée !" : "PERDU, il ne vaut plus rien…"));
+    await addNote("Double or nothing on " + lotLabel(lotId) + ": " +
+      (flip === "double" ? "WON, its value is doubled!" : "LOST, it is now worth nothing…"));
   }
 
   if (power === "faussaire") {
     await set(ref(db, "lots/" + g.lotId + "/forgedBy"), myId);
-    await addNote("Tu as falsifié " + lotLabel(g.lotId) + " : il ne vaut plus rien !");
+    await addNote("You forged " + lotLabel(g.lotId) + ": it is now worth nothing!");
   }
 
   if (power === "bluffeur") {
@@ -605,11 +632,18 @@ async function usePower(power) {
     if (!ok) return;
   }
 
+  if (power === "sniper") {
+    const amount = snipeAmount();
+    const ok = await bid(amount, true);
+    if (!ok) return;
+    await addNote("You sniped lot " + lotNumber(g.lotId) + " for " + euros(amount) + ".");
+  }
+
   if (power === "vereux") {
     const price = Math.round(Number($("pouvoir-prix").value));
-    if (!(price >= 0) || $("pouvoir-prix").value === "") return say("Entre une mise à prix.");
+    if (!(price >= 0) || $("pouvoir-prix").value === "") return say("Type a starting price.");
     await set(ref(db, "game/nextStartPrice"), price);
-    await addNote("Le prochain lot partira à " + euros(price) + ".");
+    await addNote("The next lot will start at " + euros(price) + ".");
   }
 
   if (power === "marchand") {
@@ -620,13 +654,13 @@ async function usePower(power) {
       ["sales/" + lotId + "/resale"]: true,
       ["game/done/" + lotId]: null
     });
-    await addNote("Tu as remis en vente " + lotLabel(lotId) + ". Le nouveau prix sera pour toi !");
+    await addNote("You put " + lotLabel(lotId) + " back on sale. The new price will be yours!");
   }
 
   await useOnce(power);
 }
 
-// Le Bluffeur: the price goes back to the bid before his
+// The Bluffer: the price goes back to the bid before theirs
 async function retractBid() {
   const g = state.game;
   if (g.status !== "auction" || g.type !== "anglaise" || g.leaderId !== myId) return false;
@@ -653,7 +687,7 @@ async function retractBid() {
   });
   if (!result.committed) return false;
   await set(ref(db, "bids/" + mine.key + "/retracted"), true);
-  await addNote("Tu as retiré ton enchère de " + euros(mine.amount) + ".");
+  await addNote("You took back your bid of " + euros(mine.amount) + ".");
   return true;
 }
 
@@ -665,7 +699,7 @@ function renderNotes(p) {
     setHtml($("carnet"), "");
     return;
   }
-  setHtml($("carnet"), `<div class="encadre"><h3>Carnet secret</h3>${notes.map((n) => `<div class="registre-ligne"><span>${escapeHtml(n.text)}</span></div>`).join("")}</div>`);
+  setHtml($("carnet"), `<div class="encadre"><h3>Secret notebook</h3>${notes.map((n) => `<div class="registre-ligne"><span>${escapeHtml(n.text)}</span></div>`).join("")}</div>`);
 }
 
 function renderPurchases() {
@@ -676,15 +710,15 @@ function renderPurchases() {
   }
   const lines = lots.map((lot) => {
     const sale = state.sales[lot.id];
-    const tag = sale.resale ? " <span class='rouge'>(remis en vente)</span>" : "";
+    const tag = sale.resale ? " <span class='rouge'>(back on sale)</span>" : "";
     return `<div class="registre-ligne"><span>${escapeHtml(publicTitle(lot))}${tag}</span><span>${euros(sale.price)}</span></div>`;
   });
-  setHtml($("achats"), `<div class="encadre"><h3>Mes achats</h3>${lines.join("")}</div>`);
+  setHtml($("achats"), `<div class="encadre"><h3>My purchases</h3>${lines.join("")}</div>`);
 }
 
 function renderEnd(p) {
   const g = state.game;
-  const lots = sortLots(state.lots);
+  const lots = sessionLots(state.lots, state.config);
   // Only once the final ranking is on the screen
   if (g.status !== "reveal" || (g.revealStep || 0) <= lots.length) {
     setHtml($("fin"), "");
@@ -696,10 +730,10 @@ function renderEnd(p) {
   if (!mine) return;
   const notes = mine.notes.map((n) => `<div class="gris">${escapeHtml(n)}</div>`).join("");
   setHtml($("fin"), `<div class="encadre" style="text-align: center;">
-    <div class="gris">Ton classement</div>
-    <div class="chiffre" style="font-size: 54px;">${rank + 1}${rank === 0 ? "er" : "e"} <span class="gris" style="font-size: 20px;">sur ${scores.length}</span></div>
+    <div class="gris">Your rank</div>
+    <div class="chiffre" style="font-size: 54px;">${ordinal(rank + 1)} <span class="gris" style="font-size: 20px;">of ${scores.length}</span></div>
     <div class="chiffre" style="font-size: 30px;">${euros(mine.score)}</div>
-    <div class="gris">Argent ${euros(mine.money)} · objets ${euros(mine.objects)}</div>
+    <div class="gris">Money ${euros(mine.money)} · objects ${euros(mine.objects)}</div>
     ${notes}
   </div>`);
 }

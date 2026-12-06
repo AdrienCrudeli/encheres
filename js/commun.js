@@ -1,70 +1,91 @@
 // Things shared by the admin page, the projected screen and the player page
 import { db, ref, get, set, runTransaction, serverNow } from "./firebase.js";
 
+// The basic role, given to players who do not get a special role
+export const BASIC_ROLE = "encherisseur";
+
 // All the roles of the game
 export const ROLES = {
-  riche: { name: "Le Riche", text: "Tu commences avec 50 % d'argent en plus." },
-  fauche: { name: "Le Fauché", text: "Tu commences avec moitié moins d'argent, mais ton score final est doublé." },
-  malin: { name: "Le Malin", text: "2 fois, tu peux estimer l'objet en cours (à 20 % près)." },
-  voyant: { name: "Le Voyant", text: "2 fois, tu sais si l'objet en cours vaut plus ou moins que l'enchère actuelle." },
-  directeur: { name: "Le Directeur", text: "Tu connais tous les lots de la vente, dans l'ordre." },
-  expert: { name: "L'Expert", text: "Tu reconnais les contrefaçons au premier coup d'œil." },
-  initie: { name: "L'Initié", text: "Tu connais la valeur exacte d'un lot de la vente." },
-  visionnaire: { name: "Le Visionnaire", text: "Tu sais quel lot est le plus précieux de la vente." },
-  collectionneur: { name: "Le Collectionneur", text: "Un lot est ton coup de cœur : s'il est à toi à la fin, il vaut le double." },
-  influenceur: { name: "L'Influenceur", text: "Tous les objets que tu achètes prennent 20 % de valeur en plus." },
-  espion: { name: "L'Espion", text: "2 fois, tu peux voir l'argent qu'il reste à un joueur." },
-  saboteur: { name: "Le Saboteur", text: "1 fois, tu peux empêcher un joueur d'enchérir pendant 15 secondes." },
-  commere: { name: "La Commère", text: "2 fois, tu peux lancer une rumeur anonyme sur l'écran." },
-  emprunteur: { name: "L'Emprunteur", text: "1 fois, tu peux emprunter 500 €. Tu devras en rendre 750 à la fin." },
-  chanceux: { name: "Le Chanceux", text: "Tu paies tous tes achats 10 % moins cher." },
-  assure: { name: "L'Assuré", text: "Si tu achètes une contrefaçon, tu es remboursé à la fin (une fois)." },
-  anonyme: { name: "L'Anonyme", text: "Sur l'écran, tes enchères s'affichent sous le nom « Anonyme »." },
-  flambeur: { name: "Le Flambeur", text: "1 fois, tu peux jouer un de tes objets à double ou rien." },
-  faussaire: { name: "Le Faussaire", text: "1 fois, tu peux transformer en secret le lot en cours en contrefaçon (il vaudra 0 €)." },
-  bluffeur: { name: "Le Bluffeur", text: "1 fois, tu peux retirer ta dernière enchère : le prix revient à l'offre d'avant." },
-  associes: { name: "Les Associés", text: "Tu as un associé : à la fin, vous avez chacun la moyenne de vos deux scores." },
-  rival: { name: "Le Rival", text: "Tu as un ennemi juré. Si tu finis devant lui, tu gagnes 300 €." },
-  aventurier: { name: "L'Aventurier", text: "Tu as une mission secrète. Si tu la réussis, tu gagnes 300 €." },
-  vereux: { name: "Le Commissaire véreux", text: "1 fois, tu peux choisir la mise à prix du prochain lot." },
-  sosie: { name: "Le Sosie", text: "2 fois, ton enchère peut s'afficher sous le nom d'un autre joueur (c'est toi qui paies)." },
-  marchand: { name: "Le Marchand", text: "1 fois, tu peux remettre en vente un objet acheté et empocher le nouveau prix." }
+  encherisseur: { name: "The Bidder", text: "You have no power… but nobody knows that. Bluff!" },
+  estimateur: { name: "The Appraiser", text: "You have an estimate for every lot, but it can be up to 40% wrong." },
+  riche: { name: "The Millionaire", text: "You start with 50% more money." },
+  fauche: { name: "The Underdog", text: "You start with half the money, but your final score is doubled." },
+  malin: { name: "The Shrewd One", text: "Twice, you can estimate the current lot (within 20%)." },
+  voyant: { name: "The Psychic", text: "Twice, you can find out if the current lot is worth more or less than the current bid." },
+  directeur: { name: "The Director", text: "You know every lot of the sale, in order." },
+  expert: { name: "The Expert", text: "You can spot a fake at first glance." },
+  initie: { name: "The Insider", text: "You know the exact value of one lot of the sale." },
+  visionnaire: { name: "The Visionary", text: "You know which lot is the most valuable of the sale." },
+  collectionneur: { name: "The Collector", text: "One lot is your favourite: if you own it at the end, it is worth double." },
+  influenceur: { name: "The Influencer", text: "Every object you buy is worth 20% more." },
+  espion: { name: "The Spy", text: "Twice, you can see how much money another player has left." },
+  saboteur: { name: "The Saboteur", text: "Once, you can stop a player from bidding for 15 seconds." },
+  commere: { name: "The Gossip", text: "Twice, you can post an anonymous rumour on the screen." },
+  emprunteur: { name: "The Borrower", text: "Once, you can borrow €500. You will have to pay back €750 at the end." },
+  chanceux: { name: "The Lucky One", text: "You pay 10% less for everything you buy." },
+  assure: { name: "The Insured", text: "If you buy a fake, you get your money back at the end (once)." },
+  anonyme: { name: "The Anonymous", text: "On the screen, your bids are shown as “Anonymous”." },
+  flambeur: { name: "The Gambler", text: "Once, you can play one of your objects double or nothing." },
+  faussaire: { name: "The Forger", text: "Once, you can secretly turn the current lot into a fake (it will be worth €0)." },
+  bluffeur: { name: "The Bluffer", text: "Once, you can take back your last bid: the price goes back to the bid before." },
+  associes: { name: "The Partners", text: "You have a partner: at the end, you both get the average of your two scores." },
+  rival: { name: "The Rival", text: "You have a sworn enemy. If you finish ahead of them, you win €300." },
+  aventurier: { name: "The Adventurer", text: "You have a secret mission. If you complete it, you win €300." },
+  vereux: { name: "The Crooked Auctioneer", text: "Once, you can choose the starting price of the next lot." },
+  sosie: { name: "The Impostor", text: "Twice, your bid can be shown under another player's name (you still pay)." },
+  marchand: { name: "The Dealer", text: "Once, you can put an object you bought back on sale and keep the new price." },
+  sniper: { name: "The Sniper", text: "Once, in the last 3 seconds of an English auction, you can snipe: you bid €1 more and the timer does not restart." }
 };
 
-// Secret missions of L'Aventurier
+// Secret missions of the Adventurer
 export const MISSIONS = {
-  mystere: "Remporter le lot mystère.",
-  trois: "Remporter au moins 3 lots.",
-  record: "Remporter le lot vendu le plus cher de la vente.",
-  unique: "Remporter un seul lot, pas plus.",
-  dernier: "Remporter le dernier lot de la vente.",
-  econome: "Finir avec au moins la moitié de ton argent de départ, et au moins un lot."
+  mystere: "Win the mystery lot.",
+  trois: "Win at least 3 lots.",
+  record: "Win the lot sold for the highest price.",
+  unique: "Win exactly one lot, no more.",
+  dernier: "Win the last lot of the sale.",
+  econome: "Finish with at least half of your starting money, and at least one lot."
 };
 
-// Ready-made sentences for La Commère (no free text, so nothing rude on the screen)
+// Ready-made sentences for the Gossip (no free text, so nothing rude on the screen)
 export const RUMEURS = [
-  "Psst… cet objet est un faux !",
-  "Psst… cet objet vaut une fortune !",
-  "Quelqu'un ici connaît la vraie valeur de ce lot…",
-  "Le prix a déjà dépassé sa vraie valeur !",
-  "Le meneur bluffe complètement.",
-  "Gardez votre argent pour un prochain lot…"
+  "Psst… this object is a fake!",
+  "Psst… this object is worth a fortune!",
+  "Someone here knows the real value of this lot…",
+  "The price is already higher than its real value!",
+  "The leader is totally bluffing.",
+  "Save your money for a later lot…"
 ];
 
 export const EMOJIS = ["🔥", "😮", "😂", "👏", "💸"];
 
 export const TYPES = {
-  anglaise: "Enchère anglaise",
-  hollandaise: "Enchère hollandaise",
-  scelle: "Enchère sous pli scellé"
+  anglaise: "English auction",
+  hollandaise: "Dutch auction",
+  scelle: "Sealed-bid auction"
 };
 
-export const DEFAULT_CONFIG = { startMoney: 1000, countdown: 15, dutchDuration: 30, sealedDuration: 30 };
+// rolePercent: share of players who get a special role (the others get the basic role)
+// voice: the projected screen reads the auctioneer's sentences aloud
+// session: the session of lots being played
+export const DEFAULT_CONFIG = { startMoney: 1000, countdown: 15, dutchDuration: 30, sealedDuration: 30, rolePercent: 100, voice: true, session: 1 };
 
 // ---------- Small helpers ----------
 
+// 1000 -> "€1,000" and -160 -> "−€160"
 export function euros(n) {
-  return Math.round(n || 0).toLocaleString("fr-FR") + " €";
+  const rounded = Math.round(n || 0);
+  const text = "€" + Math.abs(rounded).toLocaleString("en-GB");
+  return rounded < 0 ? "−" + text : text;
+}
+
+// 1 -> "1st", 2 -> "2nd", 3 -> "3rd", 4 -> "4th", 11 -> "11th"
+export function ordinal(n) {
+  if (n % 100 >= 11 && n % 100 <= 13) return n + "th";
+  if (n % 10 === 1) return n + "st";
+  if (n % 10 === 2) return n + "nd";
+  if (n % 10 === 3) return n + "rd";
+  return n + "th";
 }
 
 // Protect against names like "<b>" typed by players
@@ -111,6 +132,27 @@ export function sortLots(lots) {
   return list;
 }
 
+// Session of a lot (old lots without a session are in session 1)
+export function lotSession(lot) {
+  return Number(lot.session) || 1;
+}
+
+// Only the lots of the session being played, sorted
+export function sessionLots(lots, config) {
+  const session = getConfig(config).session;
+  return sortLots(lots).filter((lot) => lotSession(lot) === session);
+}
+
+// Numbers of all the sessions that have lots, sorted
+export function sessionList(lots) {
+  const list = [];
+  for (const lot of sortLots(lots)) {
+    if (!list.includes(lotSession(lot))) list.push(lotSession(lot));
+  }
+  list.sort((a, b) => a - b);
+  return list;
+}
+
 // Players that really exist (a deleted player can leave an "online" field behind)
 export function realPlayers(players) {
   const list = [];
@@ -121,22 +163,23 @@ export function realPlayers(players) {
   return list;
 }
 
+// Special roles ticked by the admin (the basic role is never in this list)
 export function enabledRoles(roles) {
-  return Object.keys(ROLES).filter((key) => !roles || roles[key] !== false);
+  return Object.keys(ROLES).filter((key) => key !== BASIC_ROLE && (!roles || roles[key] !== false));
 }
 
-// Name shown on the screen (L'Anonyme hides his name)
+// Name shown on the screen (the Anonymous hides their name)
 export function shownName(player) {
   if (!player) return "";
-  return player.role === "anonyme" ? "Anonyme" : player.name;
+  return player.role === "anonyme" ? "Anonymous" : player.name;
 }
 
 // Title of a lot for the public (mystery lots are hidden until the end)
 export function publicTitle(lot) {
-  return lot.mystery ? "Lot mystère" : lot.name;
+  return lot.mystery ? "Mystery lot" : lot.name;
 }
 
-// A lot is fake if the admin said so, or if Le Faussaire touched it
+// A lot is fake if the admin said so, or if the Forger touched it
 export function isFake(lot) {
   return Boolean(lot.fake || lot.forgedBy);
 }
@@ -150,7 +193,7 @@ export function dutchPrice(game, now) {
 
 // ---------- Roles ----------
 
-// Data given to a player when he receives a role
+// Data given to a player when they receive a role
 export function rolePack(role, lots, startMoney) {
   let money = startMoney;
   if (role === "riche") money = Math.round(startMoney * 1.5);
@@ -166,16 +209,28 @@ export function rolePack(role, lots, startMoney) {
     targetLot: null,
     targetPlayer: null,
     partner: null,
-    mission: null
+    mission: null,
+    estimates: null
   };
 
-  // Le Collectionneur and L'Initié get a secret lot (never the mystery one)
+  // The Appraiser gets a guess for every lot, wrong by 40 % at most
+  if (role === "estimateur") {
+    data.estimates = {};
+    for (const lot of lots) {
+      // A fake fools the Appraiser: he estimates it as if it were genuine
+      const value = lot.fake ? Number(lot.genuineValue) || 0 : Number(lot.value) || 0;
+      const guess = value * (0.6 + Math.random() * 0.8);
+      data.estimates[lot.id] = Math.round(guess / 10) * 10;
+    }
+  }
+
+  // The Collector and the Insider get a secret lot (never the mystery one)
   const normalLots = lots.filter((lot) => !lot.mystery);
   if ((role === "collectionneur" || role === "initie") && normalLots.length > 0) {
     data.targetLot = randomItem(normalLots).id;
   }
 
-  // L'Aventurier gets a mission (the mystery one only if there is a mystery lot)
+  // The Adventurer gets a mission (the mystery one only if there is a mystery lot)
   if (role === "aventurier") {
     let missions = Object.keys(MISSIONS);
     if (!lots.some((lot) => lot.mystery)) missions = missions.filter((m) => m !== "mystere");
@@ -184,7 +239,7 @@ export function rolePack(role, lots, startMoney) {
   return data;
 }
 
-// Check the mission of L'Aventurier at the end of the game
+// Check the mission of the Adventurer at the end of the game
 function missionDone(player, lots, sales, startMoney) {
   const myLots = lots.filter((lot) => sales[lot.id] && sales[lot.id].playerId === player.id);
   const mission = player.mission;
@@ -215,23 +270,23 @@ export function lotResult(lot, sale, buyer) {
   const notes = [];
   if (lot.forgedBy) {
     value = 0;
-    notes.push("Falsifié en secret par le Faussaire !");
+    notes.push("Secretly forged by the Forger!");
   }
   if (buyer && buyer.role === "collectionneur" && buyer.targetLot === lot.id) {
     value = value * 2;
-    notes.push("Coup de cœur du Collectionneur : valeur ×2");
+    notes.push("The Collector's favourite: value ×2");
   }
   if (buyer && buyer.role === "influenceur") {
     value = Math.round(value * 1.2);
-    notes.push("Effet Influenceur : +20 %");
+    notes.push("Influencer effect: +20%");
   }
   if (sale.flip === "double") {
     value = value * 2;
-    notes.push("Double ou rien du Flambeur : doublé !");
+    notes.push("Gambler's double or nothing: doubled!");
   }
   if (sale.flip === "rien") {
     value = 0;
-    notes.push("Double ou rien du Flambeur : perdu…");
+    notes.push("Gambler's double or nothing: lost…");
   }
   return { paid: sale.price, value: value, gain: value - sale.price, notes: notes };
 }
@@ -251,35 +306,35 @@ export function computeScores(players, lots, sales, startMoney) {
       const sale = sales[lot.id];
       if (!sale || sale.playerId !== p.id) continue;
       objects += lotResult(lot, sale, p).value;
-      // L'Assuré gets back the price of his first fake
+      // The Insured gets back the price of their first fake
       if (p.role === "assure" && isFake(lot) && !insured) {
         bonus += sale.price;
         insured = true;
-        notes.push("Remboursé de sa contrefaçon (+" + euros(sale.price) + ")");
+        notes.push("Refunded for a fake (+" + euros(sale.price) + ")");
       }
     }
     if (p.role === "emprunteur" && p.loan) {
       bonus -= 750;
-      notes.push("Rembourse son emprunt (−750 €)");
+      notes.push("Pays back the loan (−€750)");
     }
     if (p.role === "aventurier") {
       if (missionDone(p, lots, sales, startMoney)) {
         bonus += 300;
-        notes.push("Mission réussie (+300 €)");
+        notes.push("Mission complete (+€300)");
       } else {
-        notes.push("Mission ratée");
+        notes.push("Mission failed");
       }
     }
     const money = p.money || 0;
     let score = money + objects + bonus;
     if (p.role === "fauche") {
       score = score * 2;
-      notes.push("Score doublé (Fauché)");
+      notes.push("Score doubled (Underdog)");
     }
     list.push({ id: p.id, name: p.name, role: p.role, money: money, objects: objects, score: score, notes: notes, player: p });
   }
 
-  // 2. Le Rival wins 300 € if he is ahead of his enemy
+  // 2. The Rival wins €300 if they are ahead of their enemy
   const baseScore = {};
   for (const entry of list) baseScore[entry.id] = entry.score;
   for (const entry of list) {
@@ -287,21 +342,21 @@ export function computeScores(players, lots, sales, startMoney) {
     if (entry.role === "rival" && enemy && baseScore[enemy] !== undefined) {
       if (entry.score > baseScore[enemy]) {
         entry.score += 300;
-        entry.notes.push("A battu son ennemi juré (+300 €)");
+        entry.notes.push("Beat their sworn enemy (+€300)");
       } else {
-        entry.notes.push("Battu par son ennemi juré");
+        entry.notes.push("Beaten by their sworn enemy");
       }
     }
   }
 
-  // 3. Les Associés share the average of their two scores
+  // 3. The Partners share the average of their two scores
   const scoreNow = {};
   for (const entry of list) scoreNow[entry.id] = entry.score;
   for (const entry of list) {
     const partner = entry.player.partner;
     if (entry.role === "associes" && partner && scoreNow[partner] !== undefined) {
       entry.score = Math.round((scoreNow[entry.id] + scoreNow[partner]) / 2);
-      entry.notes.push("Moyenne avec son associé");
+      entry.notes.push("Average with their partner");
     }
   }
 
@@ -352,7 +407,7 @@ export async function finishLotIfNeeded(game, lots, players) {
       current.status = "sold";
       current.leaderId = winnerId;
       current.price = winnerId ? price : 0;
-      // Keep the name already shown (Le Sosie may have used a fake one)
+      // Keep the name already shown (the Impostor may have used a fake one)
       if (game.type === "scelle") {
         current.leaderName = winnerId ? shownName(players[winnerId]) : null;
       }
@@ -362,18 +417,18 @@ export async function finishLotIfNeeded(game, lots, players) {
     });
     if (!result.committed) return;
 
-    // Was this lot put back on sale by Le Marchand?
+    // Was this lot put back on sale by the Dealer?
     const oldSaleSnap = await get(ref(db, "sales/" + game.lotId));
     const oldSale = oldSaleSnap.val();
     const resale = oldSale && oldSale.resale;
 
     if (!winnerId) {
-      // Nobody bought it again: Le Marchand keeps his object
+      // Nobody bought it again: the Dealer keeps the object
       if (resale) await set(ref(db, "sales/" + game.lotId + "/resale"), null);
       return;
     }
 
-    // Le Chanceux pays 10 % less
+    // The Lucky One pays 10% less
     let paid = price;
     if (players[winnerId].role === "chanceux") paid = Math.round(price * 0.9);
 
@@ -385,7 +440,7 @@ export async function finishLotIfNeeded(game, lots, players) {
     await set(ref(db, "sales/" + game.lotId), sale);
     await runTransaction(ref(db, "players/" + winnerId + "/money"), (money) => (money || 0) - paid);
 
-    // Le Marchand gets the new price
+    // The Dealer gets the new price
     if (resale) {
       await runTransaction(ref(db, "players/" + oldSale.playerId + "/money"), (money) => (money || 0) + price);
     }

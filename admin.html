@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Commissaire-priseur · Grande vente</title>
+  <title>Auctioneer · The Great Class Auction</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Libre+Caslon+Text:ital@0;1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
@@ -12,87 +12,104 @@
 
   <!-- Password -->
   <div id="mdp" class="joueur-connexion" style="max-width: 360px; margin: 0 auto;">
-    <h1>Accès commissaire-priseur</h1>
-    <input id="mdp-champ" type="password" placeholder="Mot de passe">
-    <button id="mdp-btn" class="principal">Entrer</button>
+    <h1>Auctioneer access</h1>
+    <input id="mdp-champ" type="password" placeholder="Password">
+    <button id="mdp-btn" class="principal">Enter</button>
     <p id="mdp-erreur" class="rouge"></p>
   </div>
 
   <div id="admin" class="cache">
     <header class="admin-entete ligne-bas">
-      <span class="italique" style="font-size: 20px;">Grande vente · commissaire-priseur</span>
-      <span><a href="ecran.html" target="_blank">Ouvrir l'écran projeté</a> · <a href="index.html" target="_blank">Page joueur</a></span>
+      <span class="italique" style="font-size: 20px;">The Great Class Auction · auctioneer</span>
+      <span><a href="ecran.html" target="_blank">Open the projected screen</a> · <a href="index.html" target="_blank">Player page</a></span>
     </header>
 
     <nav class="admin-onglets">
-      <button data-onglet="regie" class="actif">Régie</button>
-      <button data-onglet="preparation">Préparation</button>
+      <button data-onglet="regie" class="actif">Control</button>
+      <button data-onglet="preparation">Setup</button>
     </nav>
 
     <!-- Live control -->
     <section id="regie">
+      <div class="admin-carte">
+        <label>Session being played</label>
+        <div class="admin-boutons" style="margin-top: 6px;">
+          <select id="session-choix" style="width: auto;"></select>
+          <button id="btn-session" class="noir">Play this session</button>
+        </div>
+        <p class="gris" style="font-size: 14px; margin-bottom: 0;">Changing the session starts a new game: money and roles are reset, the players stay.</p>
+      </div>
+
       <div class="admin-carte">
         <div id="regie-etat"></div>
         <div id="regie-live" class="rouge" style="margin-top: 6px;"></div>
         <div id="regie-boutons" class="admin-boutons"></div>
       </div>
 
-      <h2>Joueurs (<span id="nb-joueurs">0</span>)</h2>
+      <h2>Players (<span id="nb-joueurs">0</span>)</h2>
       <div id="regie-joueurs"></div>
 
-      <h2>Remise à zéro</h2>
+      <h2>Reset</h2>
       <div class="admin-boutons">
-        <button id="btn-nouvelle">Nouvelle partie (garder les joueurs et les lots)</button>
-        <button id="btn-effacer">Tout effacer (joueurs compris, garder les lots)</button>
+        <button id="btn-nouvelle">New game (keep the players and the lots)</button>
+        <button id="btn-effacer">Erase everything (players too, keep the lots)</button>
       </div>
     </section>
 
     <!-- Preparation -->
     <section id="preparation" class="cache">
-      <h2>Réglages</h2>
+      <h2>Settings</h2>
       <div class="admin-grille" id="form-config">
-        <div><label>Argent de départ (€)</label><input id="cfg-argent" type="number" min="0"></div>
-        <div><label>Chrono anglaise (s, remis à zéro à chaque enchère)</label><input id="cfg-chrono" type="number" min="3"></div>
-        <div><label>Durée d'une hollandaise (s)</label><input id="cfg-hollandaise" type="number" min="5"></div>
-        <div><label>Durée d'un pli scellé (s)</label><input id="cfg-scelle" type="number" min="5"></div>
+        <div><label>Starting money (€)</label><input id="cfg-argent" type="number" min="0"></div>
+        <div><label>English auction timer (s, reset after each bid)</label><input id="cfg-chrono" type="number" min="3"></div>
+        <div><label>Length of a Dutch auction (s)</label><input id="cfg-hollandaise" type="number" min="5"></div>
+        <div><label>Length of a sealed-bid auction (s)</label><input id="cfg-scelle" type="number" min="5"></div>
+        <div style="grid-column: 1 / -1;">
+          <label>Players with a special role: <b id="cfg-pourcent-texte"></b> · the others are plain Bidders, with no power</label>
+          <input id="cfg-pourcent" type="range" min="0" max="100" step="10">
+        </div>
+        <div class="cases" style="grid-column: 1 / -1;">
+          <label><input id="cfg-voix" type="checkbox"> Auctioneer voice on the projected screen (it reads the sentences aloud, in English)</label>
+        </div>
       </div>
-      <div class="admin-boutons"><button id="btn-config" class="noir">Enregistrer les réglages</button><span id="config-ok" class="vert"></span></div>
+      <div class="admin-boutons"><button id="btn-config" class="noir">Save the settings</button><span id="config-ok" class="vert"></span></div>
 
-      <h2>Rôles en jeu</h2>
-      <p class="gris" style="font-size: 14px;">Chaque rôle coché sort au moins une fois. S'il y a plus de joueurs que de rôles, certains rôles sortent deux fois.</p>
+      <h2>Special roles in play</h2>
+      <p class="gris" style="font-size: 14px;">Special roles are dealt from the ticked ones: each role comes out once before any role comes out twice. The Bidder (no power) is not in this list: it goes to everyone who does not get a special role.</p>
       <div id="roles-cases" class="admin-roles"></div>
 
       <h2>Lots</h2>
       <div id="liste-lots"></div>
-      <div class="admin-boutons"><button id="btn-exemples">Ajouter les 8 objets d'exemple</button></div>
+      <p class="gris" style="font-size: 14px;">Put your lots in sessions (1, 2, 3…): each session is a separate sale. You choose the session to play in the Control tab.</p>
+      <div class="admin-boutons"><button id="btn-exemples">Add the 8 example lots (to the session written in the form below)</button></div>
 
       <div class="admin-carte">
-        <h3 id="form-lot-titre" style="margin-top: 0;">Ajouter un lot</h3>
+        <h3 id="form-lot-titre" style="margin-top: 0;">Add a lot</h3>
         <div class="admin-form">
-          <div class="large"><label>Nom de l'objet</label><input id="lot-nom"></div>
-          <div class="large"><label>Lien de l'image (clic droit sur une image → copier l'adresse de l'image)</label><input id="lot-image"></div>
+          <div class="large"><label>Name of the object</label><input id="lot-nom"></div>
+          <div class="large"><label>Image link (right-click on an image → copy image address)</label><input id="lot-image"></div>
           <div class="large"><img id="lot-apercu" class="admin-apercu cache" alt=""></div>
-          <div class="large"><label>Description (affichée sur l'écran)</label><textarea id="lot-description" rows="2"></textarea></div>
-          <div><label>Estimation basse (€)</label><input id="lot-est-basse" type="number" min="0"></div>
-          <div><label>Estimation haute (€)</label><input id="lot-est-haute" type="number" min="0"></div>
-          <div><label>Prix de départ (€) — pour une hollandaise, c'est le prix le plus haut</label><input id="lot-depart" type="number" min="0"></div>
-          <div><label>Valeur réelle, secrète (€)</label><input id="lot-valeur" type="number" min="0"></div>
+          <div class="large"><label>Description (shown on the screen)</label><textarea id="lot-description" rows="2"></textarea></div>
+          <div><label>Starting price (€) — for a Dutch auction, this is the highest price</label><input id="lot-depart" type="number" min="0"></div>
+          <div><label>Real value, secret (€)</label><input id="lot-valeur" type="number" min="0"></div>
+          <div><label>Session</label><input id="lot-session" type="number" min="1" value="1"></div>
           <div>
-            <label>Type d'enchère</label>
+            <label>Auction type</label>
             <select id="lot-type">
-              <option value="anglaise">Anglaise (le prix monte)</option>
-              <option value="hollandaise">Hollandaise (le prix descend)</option>
-              <option value="scelle">Pli scellé (offres secrètes)</option>
+              <option value="anglaise">English (the price goes up)</option>
+              <option value="hollandaise">Dutch (the price goes down)</option>
+              <option value="scelle">Sealed bid (secret offers)</option>
             </select>
           </div>
           <div class="cases">
-            <label><input id="lot-faux" type="checkbox"> Contrefaçon</label>
-            <label><input id="lot-mystere" type="checkbox"> Lot mystère</label>
+            <label><input id="lot-faux" type="checkbox"> Fake</label>
+            <label><input id="lot-mystere" type="checkbox"> Mystery lot</label>
           </div>
+          <div class="large"><label>Fakes only: what it would be worth if it were genuine (€). The Appraiser is fooled and gets an estimate of this value.</label><input id="lot-vraie-valeur" type="number" min="0"></div>
         </div>
         <div class="admin-boutons">
-          <button id="btn-lot-enregistrer" class="noir">Enregistrer le lot</button>
-          <button id="btn-lot-annuler">Annuler</button>
+          <button id="btn-lot-enregistrer" class="noir">Save the lot</button>
+          <button id="btn-lot-annuler">Cancel</button>
           <span id="lot-erreur" class="rouge"></span>
         </div>
       </div>

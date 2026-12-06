@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Grande vente de la classe</title>
+  <title>The Great Class Auction</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Anton&family=Libre+Caslon+Text:ital@0;1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
@@ -12,10 +12,10 @@
 
   <!-- Join with a first name -->
   <div id="connexion" class="joueur-connexion">
-    <h1>Grande vente de la classe</h1>
-    <p class="gris">Entre ton prénom pour rejoindre la salle des ventes.</p>
-    <input id="nom" maxlength="20" autocomplete="off" placeholder="Ton prénom">
-    <button id="btn-entrer" class="principal">Entrer dans la salle</button>
+    <h1>The Great Class Auction</h1>
+    <p class="gris">Type your first name to enter the auction room.</p>
+    <input id="nom" maxlength="20" autocomplete="off" placeholder="Your first name">
+    <button id="btn-entrer" class="principal">Enter the room</button>
     <p id="erreur-connexion" class="rouge"></p>
   </div>
 
@@ -44,17 +44,17 @@
         <button data-plus="50">+50</button>
         <button data-plus="100">+100</button>
       </div>
-      <input id="montant" type="number" inputmode="numeric" min="0" placeholder="Montant libre">
-      <button id="btn-encherir" class="principal grand">Enchérir</button>
+      <input id="montant" type="number" inputmode="numeric" min="0" placeholder="Your own amount">
+      <button id="btn-encherir" class="principal grand">Bid</button>
     </section>
 
     <section id="actions-hollandaise" class="colonne cache">
-      <button id="btn-acheter" class="principal grand">J'achète !</button>
+      <button id="btn-acheter" class="principal grand">I'll buy it!</button>
     </section>
 
     <section id="actions-scelle" class="colonne cache">
-      <input id="offre" type="number" inputmode="numeric" min="0" placeholder="Ton offre secrète (€)">
-      <button id="btn-offre" class="principal grand">Envoyer mon offre secrète</button>
+      <input id="offre" type="number" inputmode="numeric" min="0" placeholder="Your secret offer (€)">
+      <button id="btn-offre" class="principal grand">Send my secret offer</button>
       <p id="mon-offre" class="gris" style="margin: 0;"></p>
     </section>
 
