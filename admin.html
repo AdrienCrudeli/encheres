@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Commissaire-priseur · Grande vente</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Libre+Caslon+Text:ital@0;1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-admin">
+
+  <!-- Password -->
+  <div id="mdp" class="joueur-connexion" style="max-width: 360px; margin: 0 auto;">
+    <h1>Accès commissaire-priseur</h1>
+    <input id="mdp-champ" type="password" placeholder="Mot de passe">
+    <button id="mdp-btn" class="principal">Entrer</button>
+    <p id="mdp-erreur" class="rouge"></p>
+  </div>
+
+  <div id="admin" class="cache">
+    <header class="admin-entete ligne-bas">
+      <span class="italique" style="font-size: 20px;">Grande vente · commissaire-priseur</span>
+      <span><a href="ecran.html" target="_blank">Ouvrir l'écran projeté</a> · <a href="index.html" target="_blank">Page joueur</a></span>
+    </header>
+
+    <nav class="admin-onglets">
+      <button data-onglet="regie" class="actif">Régie</button>
+      <button data-onglet="preparation">Préparation</button>
+    </nav>
+
+    <!-- Live control -->
+    <section id="regie">
+      <div class="admin-carte">
+        <div id="regie-etat"></div>
+        <div id="regie-live" class="rouge" style="margin-top: 6px;"></div>
+        <div id="regie-boutons" class="admin-boutons"></div>
+      </div>
+
+      <h2>Joueurs (<span id="nb-joueurs">0</span>)</h2>
+      <div id="regie-joueurs"></div>
+
+      <h2>Remise à zéro</h2>
+      <div class="admin-boutons">
+        <button id="btn-nouvelle">Nouvelle partie (garder les joueurs et les lots)</button>
+        <button id="btn-effacer">Tout effacer (joueurs compris, garder les lots)</button>
+      </div>
+    </section>
+
+    <!-- Preparation -->
+    <section id="preparation" class="cache">
+      <h2>Réglages</h2>
+      <div class="admin-grille" id="form-config">
+        <div><label>Argent de départ (€)</label><input id="cfg-argent" type="number" min="0"></div>
+        <div><label>Chrono anglaise (s, remis à zéro à chaque enchère)</label><input id="cfg-chrono" type="number" min="3"></div>
+        <div><label>Durée d'une hollandaise (s)</label><input id="cfg-hollandaise" type="number" min="5"></div>
+        <div><label>Durée d'un pli scellé (s)</label><input id="cfg-scelle" type="number" min="5"></div>
+      </div>
+      <div class="admin-boutons"><button id="btn-config" class="noir">Enregistrer les réglages</button><span id="config-ok" class="vert"></span></div>
+
+      <h2>Rôles en jeu</h2>
+      <p class="gris" style="font-size: 14px;">Chaque rôle coché sort au moins une fois. S'il y a plus de joueurs que de rôles, certains rôles sortent deux fois.</p>
+      <div id="roles-cases" class="admin-roles"></div>
+
+      <h2>Lots</h2>
+      <div id="liste-lots"></div>
+      <div class="admin-boutons"><button id="btn-exemples">Ajouter les 8 objets d'exemple</button></div>
+
+      <div class="admin-carte">
+        <h3 id="form-lot-titre" style="margin-top: 0;">Ajouter un lot</h3>
+        <div class="admin-form">
+          <div class="large"><label>Nom de l'objet</label><input id="lot-nom"></div>
+          <div class="large"><label>Lien de l'image (clic droit sur une image → copier l'adresse de l'image)</label><input id="lot-image"></div>
+          <div class="large"><img id="lot-apercu" class="admin-apercu cache" alt=""></div>
+          <div class="large"><label>Description (affichée sur l'écran)</label><textarea id="lot-description" rows="2"></textarea></div>
+          <div><label>Estimation basse (€)</label><input id="lot-est-basse" type="number" min="0"></div>
+          <div><label>Estimation haute (€)</label><input id="lot-est-haute" type="number" min="0"></div>
+          <div><label>Prix de départ (€) — pour une hollandaise, c'est le prix le plus haut</label><input id="lot-depart" type="number" min="0"></div>
+          <div><label>Valeur réelle, secrète (€)</label><input id="lot-valeur" type="number" min="0"></div>
+          <div>
+            <label>Type d'enchère</label>
+            <select id="lot-type">
+              <option value="anglaise">Anglaise (le prix monte)</option>
+              <option value="hollandaise">Hollandaise (le prix descend)</option>
+              <option value="scelle">Pli scellé (offres secrètes)</option>
+            </select>
+          </div>
+          <div class="cases">
+            <label><input id="lot-faux" type="checkbox"> Contrefaçon</label>
+            <label><input id="lot-mystere" type="checkbox"> Lot mystère</label>
+          </div>
+        </div>
+        <div class="admin-boutons">
+          <button id="btn-lot-enregistrer" class="noir">Enregistrer le lot</button>
+          <button id="btn-lot-annuler">Annuler</button>
+          <span id="lot-erreur" class="rouge"></span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="js/admin.js"></script>
+</body>
+</html>

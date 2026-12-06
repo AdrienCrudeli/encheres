@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grande vente de la classe</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Libre+Caslon+Text:ital@0;1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-ecran">
+
+  <!-- Waiting room (built once, so the QR code is not redrawn) -->
+  <div id="accueil" class="ecran">
+    <header class="ecran-entete ligne-bas">
+      <span class="italique">Grande vente de la classe</span>
+      <span>Salle d'attente</span>
+    </header>
+    <main class="ecran-accueil">
+      <div>
+        <div id="qr" class="ecran-qr"></div>
+        <div id="url" class="ecran-url"></div>
+      </div>
+      <div>
+        <h1 class="ecran-titre italique">Prenez place,<br>la vente va commencer.</h1>
+        <div id="nb-inscrits" class="chiffre" style="font-size: 3vw; margin-top: 4vh;"></div>
+        <div id="noms" class="ecran-noms"></div>
+      </div>
+    </main>
+    <footer class="ecran-pied">
+      <span id="regle" class="gris ecran-nb" style="font-size: 1.6vw;"></span>
+    </footer>
+  </div>
+
+  <!-- Auction, sold and reveal views -->
+  <div id="vue" class="ecran cache"></div>
+
+  <div id="rumeur" class="rumeur cache"></div>
+  <div id="reactions" class="reactions"></div>
+  <button id="btn-son" class="btn-son">Activer le son et le plein écran</button>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script type="module" src="js/ecran.js"></script>
+</body>
+</html>
