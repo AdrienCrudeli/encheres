@@ -1,7 +1,7 @@
 // Player page (on the phone): join, bid, use your role power
 import { db, ref, onValue, set, update, push, get, runTransaction, onDisconnect, serverNow } from "./firebase.js";
 import {
-  ROLES, BASIC_ROLE, MISSIONS, RUMEURS, EMOJIS, TYPES, euros, ordinal, escapeHtml, setHtml, getConfig, sessionLots,
+  ROLES, BASIC_ROLE, MISSIONS, RUMEURS, EMOJIS, TYPES, euros, ordinal, escapeHtml, setHtml, getConfig, sessionLots, bidStep, loanAmount, bonusAmount,
   realPlayers, enabledRoles, rolePack, randomItem, shownName, publicTitle, isFake, dutchPrice, computeScores
 } from "./commun.js";
 
@@ -234,8 +234,9 @@ function roleSecret(p) {
     return `<p>The most valuable lot is lot ${lotNumber(best.id)} (${escapeHtml(publicTitle(best))}).</p>`;
   }
   if (p.role === "associes" && p.partner) return `<p>Your partner: <b>${name(p.partner)}</b>.</p>`;
-  if (p.role === "rival" && p.targetPlayer) return `<p>Your sworn enemy: <b>${name(p.targetPlayer)}</b>.</p>`;
-  if (p.role === "aventurier" && p.mission) return `<p>Your mission: <b>${MISSIONS[p.mission]}</b></p>`;
+  const bonus = euros(bonusAmount(getConfig(state.config).startMoney));
+  if (p.role === "rival" && p.targetPlayer) return `<p>Your sworn enemy: <b>${name(p.targetPlayer)}</b>. Bonus if you beat them: ${bonus}.</p>`;
+  if (p.role === "aventurier" && p.mission) return `<p>Your mission: <b>${MISSIONS[p.mission]}</b> Bonus: ${bonus}.</p>`;
   return "";
 }
 
@@ -320,6 +321,9 @@ function updateLive() {
 
   if (g.type === "anglaise") {
     $("prix").textContent = euros(g.price);
+    document.querySelectorAll("[data-plus]").forEach((button) => {
+      button.textContent = "+" + euros(step() * Number(button.dataset.plus));
+    });
     if (!g.leaderId) $("meneur").textContent = "Starting price · " + seconds;
     else if (g.leaderId === myId) $("meneur").textContent = "You are leading! · " + seconds;
     else $("meneur").textContent = g.leaderName + " is leading · " + seconds;
@@ -347,9 +351,14 @@ setInterval(updateLive, 200);
 
 // ---------- English auction ----------
 
+// Size of a bid step: 1% of the starting money (€10 for €1,000)
+function step() {
+  return bidStep(getConfig(state.config).startMoney);
+}
+
 function minNext() {
   const g = state.game;
-  return g.leaderId ? g.price + 10 : Math.max(g.startPrice, 10);
+  return g.leaderId ? g.price + step() : Math.max(g.startPrice, step());
 }
 
 function nextAmount() {
@@ -361,7 +370,7 @@ document.querySelectorAll("[data-plus]").forEach((button) => {
   button.addEventListener("click", () => {
     const g = state.game;
     const base = g.leaderId ? g.price : g.startPrice;
-    bid(base + Number(button.dataset.plus));
+    bid(base + step() * Number(button.dataset.plus));
   });
 });
 
@@ -494,7 +503,9 @@ function powersHtml(p) {
       powerButton("commere", "Post the rumour (" + left(2) + " left)", left(2) <= 0 || !playing);
   }
   if (p.role === "emprunteur") {
-    html = powerButton("emprunteur", p.loan ? "Loan already taken" : "Borrow €500 (pay back €750)", Boolean(p.loan) || !playing);
+    const loan = loanAmount(getConfig(state.config).startMoney);
+    const label = "Borrow " + euros(loan) + " (pay back " + euros(loan * 1.5) + ")";
+    html = powerButton("emprunteur", p.loan ? "Loan already taken" : label, Boolean(p.loan) || !playing);
   }
   if (p.role === "flambeur") {
     const lots = myLots().filter((l) => !state.sales[l.id].flip);
@@ -608,9 +619,10 @@ async function usePower(power) {
 
   if (power === "emprunteur") {
     if (p.loan) return;
-    await runTransaction(ref(db, "players/" + myId + "/money"), (money) => (money || 0) + 500);
+    const loan = loanAmount(getConfig(state.config).startMoney);
+    await runTransaction(ref(db, "players/" + myId + "/money"), (money) => (money || 0) + loan);
     await set(ref(db, "players/" + myId + "/loan"), true);
-    await addNote("You borrowed €500. You will have to pay back €750 at the end.");
+    await addNote("You borrowed " + euros(loan) + ". You will have to pay back " + euros(loan * 1.5) + " at the end.");
   }
 
   if (power === "flambeur") {

@@ -21,7 +21,7 @@ export const ROLES = {
   espion: { name: "The Spy", text: "Twice, you can see how much money another player has left." },
   saboteur: { name: "The Saboteur", text: "Once, you can stop a player from bidding for 15 seconds." },
   commere: { name: "The Gossip", text: "Twice, you can post an anonymous rumour on the screen." },
-  emprunteur: { name: "The Borrower", text: "Once, you can borrow €500. You will have to pay back €750 at the end." },
+  emprunteur: { name: "The Borrower", text: "Once, you can borrow half of your starting money. At the end, you pay back 1.5 times what you borrowed." },
   chanceux: { name: "The Lucky One", text: "You pay 10% less for everything you buy." },
   assure: { name: "The Insured", text: "If you buy a fake, you get your money back at the end (once)." },
   anonyme: { name: "The Anonymous", text: "On the screen, your bids are shown as “Anonymous”." },
@@ -29,8 +29,8 @@ export const ROLES = {
   faussaire: { name: "The Forger", text: "Once, you can secretly turn the current lot into a fake (it will be worth €0)." },
   bluffeur: { name: "The Bluffer", text: "Once, you can take back your last bid: the price goes back to the bid before." },
   associes: { name: "The Partners", text: "You have a partner: at the end, you both get the average of your two scores." },
-  rival: { name: "The Rival", text: "You have a sworn enemy. If you finish ahead of them, you win €300." },
-  aventurier: { name: "The Adventurer", text: "You have a secret mission. If you complete it, you win €300." },
+  rival: { name: "The Rival", text: "You have a sworn enemy. If you finish ahead of them, you win a bonus (30% of the starting money)." },
+  aventurier: { name: "The Adventurer", text: "You have a secret mission. If you complete it, you win a bonus (30% of the starting money)." },
   vereux: { name: "The Crooked Auctioneer", text: "Once, you can choose the starting price of the next lot." },
   sosie: { name: "The Impostor", text: "Twice, your bid can be shown under another player's name (you still pay)." },
   marchand: { name: "The Dealer", text: "Once, you can put an object you bought back on sale and keep the new price." },
@@ -66,9 +66,8 @@ export const TYPES = {
 };
 
 // rolePercent: share of players who get a special role (the others get the basic role)
-// voice: the projected screen reads the auctioneer's sentences aloud
 // session: the session of lots being played
-export const DEFAULT_CONFIG = { startMoney: 1000, countdown: 15, dutchDuration: 30, sealedDuration: 30, rolePercent: 100, voice: true, session: 1 };
+export const DEFAULT_CONFIG = { startMoney: 1000, countdown: 15, dutchDuration: 30, sealedDuration: 30, rolePercent: 100, session: 1 };
 
 // ---------- Small helpers ----------
 
@@ -130,6 +129,26 @@ export function sortLots(lots) {
   }
   list.sort((a, b) => a.order - b.order);
   return list;
+}
+
+// Amounts that depend on the starting money of the session
+export function bidStep(startMoney) {
+  return Math.max(1, Math.round(startMoney / 100));
+}
+
+export function loanAmount(startMoney) {
+  return Math.round(startMoney * 0.5);
+}
+
+export function bonusAmount(startMoney) {
+  return Math.round(startMoney * 0.3);
+}
+
+// Name of the session being played, like "Watches"
+export function sessionName(sessions, config) {
+  const number = getConfig(config).session;
+  const session = (sessions || {})[number];
+  return session && session.name ? session.name : "Session " + number;
 }
 
 // Session of a lot (old lots without a session are in session 1)
@@ -314,13 +333,14 @@ export function computeScores(players, lots, sales, startMoney) {
       }
     }
     if (p.role === "emprunteur" && p.loan) {
-      bonus -= 750;
-      notes.push("Pays back the loan (−€750)");
+      const payBack = Math.round(loanAmount(startMoney) * 1.5);
+      bonus -= payBack;
+      notes.push("Pays back the loan (−" + euros(payBack) + ")");
     }
     if (p.role === "aventurier") {
       if (missionDone(p, lots, sales, startMoney)) {
-        bonus += 300;
-        notes.push("Mission complete (+€300)");
+        bonus += bonusAmount(startMoney);
+        notes.push("Mission complete (+" + euros(bonusAmount(startMoney)) + ")");
       } else {
         notes.push("Mission failed");
       }
@@ -334,15 +354,15 @@ export function computeScores(players, lots, sales, startMoney) {
     list.push({ id: p.id, name: p.name, role: p.role, money: money, objects: objects, score: score, notes: notes, player: p });
   }
 
-  // 2. The Rival wins €300 if they are ahead of their enemy
+  // 2. The Rival wins a bonus if they are ahead of their enemy
   const baseScore = {};
   for (const entry of list) baseScore[entry.id] = entry.score;
   for (const entry of list) {
     const enemy = entry.player.targetPlayer;
     if (entry.role === "rival" && enemy && baseScore[enemy] !== undefined) {
       if (entry.score > baseScore[enemy]) {
-        entry.score += 300;
-        entry.notes.push("Beat their sworn enemy (+€300)");
+        entry.score += bonusAmount(startMoney);
+        entry.notes.push("Beat their sworn enemy (+" + euros(bonusAmount(startMoney)) + ")");
       } else {
         entry.notes.push("Beaten by their sworn enemy");
       }

@@ -2,13 +2,13 @@
 import { db, ref, onValue, update, push, remove, set, serverNow } from "./firebase.js";
 import {
   ROLES, BASIC_ROLE, MISSIONS, TYPES, euros, escapeHtml, setHtml, shuffle, randomItem, getConfig,
-  sortLots, lotSession, sessionLots, sessionList, realPlayers, enabledRoles, rolePack, isFake, dutchPrice, finishLotIfNeeded
+  sortLots, lotSession, sessionLots, sessionList, sessionName, realPlayers, enabledRoles, rolePack, isFake, dutchPrice, finishLotIfNeeded
 } from "./commun.js";
 
 // Simple password for the admin page (change it here if you want)
 const MOT_DE_PASSE = "marteau";
 
-const state = { game: {}, lots: {}, players: {}, sales: {}, sealed: {}, config: {}, roles: null };
+const state = { game: {}, lots: {}, players: {}, sales: {}, sealed: {}, config: {}, roles: null, sessions: {} };
 let editingId = null;
 
 const $ = (id) => document.getElementById(id);
@@ -55,6 +55,7 @@ onValue(ref(db, "sales"), (snap) => { state.sales = snap.val() || {}; render(); 
 onValue(ref(db, "sealed"), (snap) => { state.sealed = snap.val() || {}; });
 onValue(ref(db, "roles"), (snap) => { state.roles = snap.val(); render(); });
 onValue(ref(db, "config"), (snap) => { state.config = snap.val() || {}; fillConfigForm(); render(); });
+onValue(ref(db, "sessions"), (snap) => { state.sessions = snap.val() || {}; fillConfigForm(); render(); });
 
 function render() {
   renderSessions();
@@ -72,14 +73,22 @@ function lotNumber(lotId) {
 
 // ---------- Sessions ----------
 
+// "Session 3 · Watches · 20 lot(s) · start €10,000"
+function sessionTitle(session) {
+  const count = sortLots(state.lots).filter((lot) => lotSession(lot) === session).length;
+  const info = state.sessions[session] || {};
+  let text = "Session " + session + (info.name ? " · " + info.name : "") + " · " + count + " lot(s)";
+  if (info.startMoney) text += " · start " + euros(info.startMoney);
+  return text;
+}
+
 function renderSessions() {
   const playing = getConfig(state.config).session;
   const sessions = sessionList(state.lots);
   if (!sessions.includes(playing)) sessions.push(playing);
   sessions.sort((a, b) => a - b);
   const options = sessions.map((session) => {
-    const count = sortLots(state.lots).filter((lot) => lotSession(lot) === session).length;
-    return `<option value="${session}" ${session === playing ? "selected" : ""}>Session ${session} · ${count} lot(s)${session === playing ? " · being played" : ""}</option>`;
+    return `<option value="${session}" ${session === playing ? "selected" : ""}>${escapeHtml(sessionTitle(session))}${session === playing ? " · being played" : ""}</option>`;
   });
   setHtml($("session-choix"), options.join(""));
 }
@@ -87,7 +96,10 @@ function renderSessions() {
 $("btn-session").addEventListener("click", async () => {
   const session = Number($("session-choix").value);
   if (!confirm("Play session " + session + "? This starts a new game: money and roles are reset, the players stay.")) return;
-  await update(ref(db, "config"), { session: session });
+  // Each session has its own starting money
+  const info = state.sessions[session] || {};
+  const startMoney = info.startMoney || getConfig(state.config).startMoney;
+  await update(ref(db, "config"), { session: session, startMoney: startMoney });
   await resetGame(true);
 });
 
@@ -107,7 +119,7 @@ function renderRegie() {
   const buttons = [];
 
   if (status === "lobby") {
-    etat = "<b>Session " + getConfig(state.config).session + " · waiting room</b> · " + players.length + " player(s) · " +
+    etat = "<b>" + escapeHtml(sessionName(state.sessions, state.config)) + " · waiting room</b> · " + players.length + " player(s) · " +
       (g.rolesGiven ? "roles dealt" : "<span class='rouge'>roles not dealt yet</span>");
     buttons.push(`<button data-action="roles">${g.rolesGiven ? "Deal the roles again" : "Deal the roles"}</button>`);
     buttons.push(`<button data-action="catalogue">${g.showCatalogue ? "Back to the waiting room on the screen" : "Show the catalogue on the screen"}</button>`);
@@ -358,13 +370,13 @@ function fillConfigForm() {
   // Do not overwrite what the admin is typing
   if ($("form-config").contains(document.activeElement)) return;
   const c = getConfig(state.config);
+  $("cfg-nom-seance").value = sessionName(state.sessions, state.config);
   $("cfg-argent").value = c.startMoney;
   $("cfg-chrono").value = c.countdown;
   $("cfg-hollandaise").value = c.dutchDuration;
   $("cfg-scelle").value = c.sealedDuration;
   $("cfg-pourcent").value = c.rolePercent;
   $("cfg-pourcent-texte").textContent = c.rolePercent + "%";
-  $("cfg-voix").checked = c.voice;
 }
 
 // Show the slider value while it moves
@@ -373,13 +385,18 @@ $("cfg-pourcent").addEventListener("input", () => {
 });
 
 $("btn-config").addEventListener("click", async () => {
+  const startMoney = Number($("cfg-argent").value) || 1000;
+  // The name and the money are kept with the session, for next time
+  await update(ref(db, "sessions/" + getConfig(state.config).session), {
+    name: $("cfg-nom-seance").value.trim(),
+    startMoney: startMoney
+  });
   await update(ref(db, "config"), {
-    startMoney: Number($("cfg-argent").value) || 1000,
+    startMoney: startMoney,
     countdown: Number($("cfg-chrono").value) || 15,
     dutchDuration: Number($("cfg-hollandaise").value) || 30,
     sealedDuration: Number($("cfg-scelle").value) || 30,
-    rolePercent: Number($("cfg-pourcent").value),
-    voice: $("cfg-voix").checked
+    rolePercent: Number($("cfg-pourcent").value)
   });
   $("config-ok").textContent = "Saved!";
   setTimeout(() => ($("config-ok").textContent = ""), 2000);
@@ -415,7 +432,7 @@ function renderLots() {
   let html = "";
   for (const session of sessionList(state.lots)) {
     const lots = all.filter((lot) => lotSession(lot) === session);
-    html += `<h3>Session ${session} · ${lots.length} lot(s)${session === playing ? " <span class='rouge'>· being played</span>" : ""}</h3>`;
+    html += `<h3>${escapeHtml(sessionTitle(session))}${session === playing ? " <span class='rouge'>· being played</span>" : ""}</h3>`;
     html += lotsTable(lots);
   }
   setHtml($("liste-lots"), html);
@@ -540,59 +557,3 @@ function nextOrder() {
   const lots = sortLots(state.lots);
   return lots.length > 0 ? lots[lots.length - 1].order + 1 : 1;
 }
-
-// ---------- Example lots ----------
-
-const IMG = "https://commons.wikimedia.org/wiki/Special:FilePath/";
-
-const EXEMPLES = [
-  {
-    name: "Game Boy console (1989)", image: IMG + "Game-Boy-Original.jpg?width=800",
-    description: "Nintendo's first handheld console, in working order.",
-    startPrice: 20, value: 140, type: "anglaise"
-  },
-  {
-    name: "Rolex Submariner watch", image: IMG + "Rolex_Submariner_Professional.JPG?width=800",
-    description: "Swiss steel diving watch, with its original box.",
-    startPrice: 100, value: 900, type: "anglaise"
-  },
-  {
-    name: "Louis Vuitton bag", image: IMG + "Louis_Vuitton_Bucket_GM_Large_Shoulder_Bag_%E2%80%93_Preowned4u.jpg?width=800",
-    description: "Monogram canvas bag, very good condition.",
-    startPrice: 150, value: 0, fake: true, genuineValue: 750, type: "anglaise"
-  },
-  {
-    name: "Fender Stratocaster guitar", image: IMG + "Fender_Stratocaster_004-2.jpg?width=800",
-    description: "The electric guitar of rock legends.",
-    startPrice: 1000, value: 650, type: "hollandaise"
-  },
-  {
-    name: "Napoleon III gold coin (1863)", image: IMG + "Napoleon_III_20_francs_1863.png?width=800",
-    description: "20-franc coin in solid gold.",
-    startPrice: 50, value: 450, mystery: true, type: "anglaise"
-  },
-  {
-    name: "Leica M3 camera", image: IMG + "Leica_M3_mg_3628.jpg?width=800",
-    description: "German film camera from 1954.",
-    startPrice: 100, value: 1100, type: "scelle"
-  },
-  {
-    name: "Mona Lisa reproduction", image: IMG + "Mona_Lisa,_by_Leonardo_da_Vinci,_from_C2RMF_retouched.jpg?width=800",
-    description: "Oil on canvas in a nice gilded frame.",
-    startPrice: 50, value: 30, type: "anglaise"
-  },
-  {
-    name: "Air Jordan 1 sneakers", image: IMG + "Air_Jordan_1_Banned.jpg?width=800",
-    description: "Collector's edition, never worn.",
-    startPrice: 50, value: 700, type: "anglaise"
-  }
-];
-
-$("btn-exemples").addEventListener("click", async () => {
-  let order = nextOrder();
-  for (const lot of EXEMPLES) {
-    const session = Number($("lot-session").value) || 1;
-    await push(ref(db, "lots"), { fake: false, mystery: false, ...lot, session: session, order: order });
-    order++;
-  }
-});

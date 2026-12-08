@@ -60,16 +60,14 @@
     <section id="preparation" class="cache">
       <h2>Settings</h2>
       <div class="admin-grille" id="form-config">
-        <div><label>Starting money (€)</label><input id="cfg-argent" type="number" min="0"></div>
+        <div><label>Name of the session being played</label><input id="cfg-nom-seance"></div>
+        <div><label>Starting money in this session (€)</label><input id="cfg-argent" type="number" min="0"></div>
         <div><label>English auction timer (s, reset after each bid)</label><input id="cfg-chrono" type="number" min="3"></div>
         <div><label>Length of a Dutch auction (s)</label><input id="cfg-hollandaise" type="number" min="5"></div>
         <div><label>Length of a sealed-bid auction (s)</label><input id="cfg-scelle" type="number" min="5"></div>
         <div style="grid-column: 1 / -1;">
           <label>Players with a special role: <b id="cfg-pourcent-texte"></b> · the others are plain Bidders, with no power</label>
           <input id="cfg-pourcent" type="range" min="0" max="100" step="10">
-        </div>
-        <div class="cases" style="grid-column: 1 / -1;">
-          <label><input id="cfg-voix" type="checkbox"> Auctioneer voice on the projected screen (it reads the sentences aloud, in English)</label>
         </div>
       </div>
       <div class="admin-boutons"><button id="btn-config" class="noir">Save the settings</button><span id="config-ok" class="vert"></span></div>
@@ -80,8 +78,7 @@
 
       <h2>Lots</h2>
       <div id="liste-lots"></div>
-      <p class="gris" style="font-size: 14px;">Put your lots in sessions (1, 2, 3…): each session is a separate sale. You choose the session to play in the Control tab.</p>
-      <div class="admin-boutons"><button id="btn-exemples">Add the 8 example lots (to the session written in the form below)</button></div>
+      <p class="gris" style="font-size: 14px;">Put your lots in sessions (1, 2, 3…): each session is a separate sale with its own name and starting money. You choose the session to play in the Control tab.</p>
 
       <div class="admin-carte">
         <h3 id="form-lot-titre" style="margin-top: 0;">Add a lot</h3>
