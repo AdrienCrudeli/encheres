@@ -150,6 +150,8 @@ export const AUTO_DELAY = 5000;
 // Bar at the bottom of the page that shrinks until the next lot starts
 export function updateAutoBar(game) {
   const bar = document.getElementById("auto-barre");
+  // An old copy of the page (browser cache) may not have the bar yet
+  if (!bar) return;
   const left = (game.autoNextAt || 0) - serverNow();
   const show = game.status === "sold" && left > 0;
   bar.classList.toggle("cache", !show);
