@@ -2,7 +2,7 @@
 import { db, ref, onValue, set, update, push, get, runTransaction, onDisconnect, serverNow } from "./firebase.js";
 import {
   ROLES, BASIC_ROLE, MISSIONS, RUMEURS, EMOJIS, TYPES, euros, ordinal, escapeHtml, setHtml, getConfig, sessionLots, bidStep, loanAmount, bonusAmount,
-  realPlayers, enabledRoles, rolePack, randomItem, shownName, publicTitle, isFake, dutchPrice, computeScores
+  realPlayers, enabledRoles, rolePack, randomItem, shownName, publicTitle, isFake, dutchPrice, computeScores, updateAutoBar
 } from "./commun.js";
 
 const state = { game: {}, lots: {}, players: {}, sales: {}, bids: {}, sealed: {}, config: {}, roles: null };
@@ -286,6 +286,7 @@ function renderLot(p) {
 
 // Parts that change every fraction of a second
 function updateLive() {
+  updateAutoBar(state.game);
   const p = me();
   if (!p || !p.name) return;
   const g = state.game;

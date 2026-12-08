@@ -2,7 +2,8 @@
 import { db, ref, onValue, update, push, remove, set, serverNow } from "./firebase.js";
 import {
   ROLES, BASIC_ROLE, MISSIONS, TYPES, euros, escapeHtml, setHtml, shuffle, randomItem, getConfig,
-  sortLots, lotSession, sessionLots, sessionList, sessionName, realPlayers, enabledRoles, rolePack, isFake, dutchPrice, finishLotIfNeeded
+  sortLots, lotSession, sessionLots, sessionList, sessionName, realPlayers, enabledRoles, rolePack, isFake, dutchPrice, finishLotIfNeeded,
+  AUTO_DELAY
 } from "./commun.js";
 
 // Simple password for the admin page (change it here if you want)
@@ -167,6 +168,7 @@ function renderRegie() {
 // Live numbers, refreshed 5 times per second
 function tick() {
   finishLotIfNeeded(state.game, state.lots, state.players);
+  if (autoMode && state.game.status === "sold") autoNextLot();
 
   const g = state.game;
   let text = "";
@@ -189,6 +191,46 @@ function tick() {
 
 setInterval(tick, 200);
 
+// ---------- Automatic mode (for tests) ----------
+// After a sale, the next lot starts by itself AUTO_DELAY later. It stops after the last lot.
+
+let autoMode = false;
+let autoBusy = false;
+
+function showAutoButton() {
+  $("btn-auto").textContent = autoMode ? "Automatic mode: on" : "Automatic mode: off";
+  $("btn-auto").classList.toggle("noir", autoMode);
+}
+
+$("btn-auto").addEventListener("click", () => {
+  autoMode = !autoMode;
+  showAutoButton();
+  // Turning it off removes the bar on the screen and the phones
+  if (!autoMode) update(ref(db, "game"), { autoNextAt: null });
+});
+
+async function autoNextLot() {
+  if (autoBusy) return;
+  const lots = sessionLots(state.lots, state.config);
+  const done = state.game.done || {};
+  const nextLot = lots.find((lot) => !done[lot.id]);
+
+  // No lot left: the auctioneer takes over for the results
+  if (!nextLot) {
+    autoMode = false;
+    showAutoButton();
+    return;
+  }
+
+  autoBusy = true;
+  if (!state.game.autoNextAt) {
+    await update(ref(db, "game"), { autoNextAt: serverNow() + AUTO_DELAY });
+  } else if (serverNow() >= state.game.autoNextAt) {
+    await startLot(nextLot.id);
+  }
+  autoBusy = false;
+}
+
 $("regie-boutons").addEventListener("click", (e) => {
   const button = e.target.closest("button[data-action]");
   if (!button) return;
@@ -197,7 +239,7 @@ $("regie-boutons").addEventListener("click", (e) => {
   if (action === "catalogue") update(ref(db, "game"), { showCatalogue: !state.game.showCatalogue });
   if (action === "lancer") startLot(button.dataset.id);
   if (action === "adjuger") update(ref(db, "game"), { endsAt: serverNow() });
-  if (action === "revelation") update(ref(db, "game"), { status: "reveal", revealStep: 0 });
+  if (action === "revelation") update(ref(db, "game"), { status: "reveal", revealStep: 0, autoNextAt: null });
   if (action === "suivant") update(ref(db, "game"), { revealStep: (state.game.revealStep || 0) + 1 });
   if (action === "precedent") update(ref(db, "game"), { revealStep: Math.max(0, (state.game.revealStep || 0) - 1) });
 });
@@ -260,7 +302,7 @@ async function distributeRoles() {
 }
 
 async function startLot(lotId) {
-  if (!state.game.rolesGiven && !confirm("The roles have not been dealt. Start anyway?")) return;
+  if (!autoMode && !state.game.rolesGiven && !confirm("The roles have not been dealt. Start anyway?")) return;
   const lot = state.lots[lotId];
   const c = getConfig(state.config);
   const now = serverNow();
@@ -287,7 +329,8 @@ async function startLot(lotId) {
     duration: duration,
     rigged: rigged,
     nextStartPrice: null,
-    showCatalogue: null
+    showCatalogue: null,
+    autoNextAt: null
   });
 }
 

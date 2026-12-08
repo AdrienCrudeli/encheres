@@ -144,6 +144,18 @@ export function bonusAmount(startMoney) {
   return Math.round(startMoney * 0.3);
 }
 
+// Automatic mode (for tests): time between a sale and the next lot
+export const AUTO_DELAY = 5000;
+
+// Bar at the bottom of the page that shrinks until the next lot starts
+export function updateAutoBar(game) {
+  const bar = document.getElementById("auto-barre");
+  const left = (game.autoNextAt || 0) - serverNow();
+  const show = game.status === "sold" && left > 0;
+  bar.classList.toggle("cache", !show);
+  if (show) bar.firstElementChild.style.width = Math.min(100, (left / AUTO_DELAY) * 100) + "%";
+}
+
 // Name of the session being played, like "Watches"
 export function sessionName(sessions, config) {
   const number = getConfig(config).session;

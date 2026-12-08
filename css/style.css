@@ -613,3 +613,20 @@ input[type="range"] {
 
 .point { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--pointille); }
 .point.en-ligne { background: var(--vert); }
+
+/* Automatic mode (tests): bar at the bottom before the next lot */
+.auto-barre {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 10px;
+  background: var(--papier-fonce);
+  z-index: 50;
+}
+
+.auto-barre div {
+  height: 100%;
+  width: 100%;
+  background: var(--rouge);
+}

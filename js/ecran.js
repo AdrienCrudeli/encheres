@@ -2,7 +2,7 @@
 import { db, ref, onValue, onChildAdded, serverNow } from "./firebase.js";
 import {
   ROLES, TYPES, EMOJIS, euros, ordinal, escapeHtml, setHtml, getConfig, sessionLots, sessionName, realPlayers,
-  shownName, publicTitle, dutchPrice, lotResult, computeScores, finishLotIfNeeded,
+  shownName, publicTitle, dutchPrice, lotResult, computeScores, finishLotIfNeeded, updateAutoBar,
   enableSound, soundTick, soundBid, soundGavel, soundRumor
 } from "./commun.js";
 
@@ -495,4 +495,5 @@ function playSounds() {
 setInterval(() => {
   finishLotIfNeeded(state.game, state.lots, state.players);
   updateLive();
+  updateAutoBar(state.game);
 }, 200);
