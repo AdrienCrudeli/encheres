@@ -71,10 +71,16 @@ export const DEFAULT_CONFIG = { startMoney: 1000, countdown: 15, dutchDuration: 
 
 // ---------- Small helpers ----------
 
-// 1000 -> "€1,000" and -160 -> "−€160"
+// 1000 -> "€1,000", 35700 -> "€35.7K", 2230000 -> "€2.23M", -160 -> "−€160"
+// Big amounts are shortened so they fit on the screen
 export function euros(n) {
   const rounded = Math.round(n || 0);
-  const text = "€" + Math.abs(rounded).toLocaleString("en-GB");
+  const size = Math.abs(rounded);
+  let text;
+  if (size >= 1000000) text = Number((size / 1000000).toFixed(2)) + "M";
+  else if (size >= 10000) text = Number((size / 1000).toFixed(1)) + "K";
+  else text = size.toLocaleString("en-GB");
+  text = "€" + text;
   return rounded < 0 ? "−" + text : text;
 }
 

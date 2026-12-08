@@ -385,7 +385,7 @@ input, select, textarea {
 }
 
 .revel-chiffres .gris { font-size: 1.3vw; }
-.revel-chiffres .chiffre { font-size: 4vw; }
+.revel-chiffres .chiffre { font-size: 3vw; white-space: nowrap; }
 
 .revel-roles {
   display: grid;
